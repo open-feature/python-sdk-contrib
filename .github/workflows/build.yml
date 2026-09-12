@@ -83,8 +83,8 @@ jobs:
               - 'tools/openfeature-flagd-api-testkit/**'
               - 'uv.lock'
               - 'codecov.yml'
-            tools/openfeature-provider-tck:
-              - 'tools/openfeature-provider-tck/**'
+            tools/openfeature-tck:
+              - 'tools/openfeature-tck/**'
               - 'uv.lock'
 
   build:

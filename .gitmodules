@@ -22,6 +22,6 @@
 	path = providers/openfeature-provider-flagd/openfeature/test-harness
 	url = https://github.com/open-feature/flagd-testbed.git
 	branch = v3.13.0
-[submodule "tools/openfeature-provider-tck/spec"]
-	path = tools/openfeature-provider-tck/spec
+[submodule "tools/openfeature-tck/spec"]
+	path = tools/openfeature-tck/spec
 	url = https://github.com/open-feature/spec
