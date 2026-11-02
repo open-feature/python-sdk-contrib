@@ -32,6 +32,7 @@ from .capability import (
 )
 from .compose import ComposeBackend, RunningBackend, run_compose_backend
 from .config import TckConfig
+from .emitter import ReportEmitter, observe_provider_name
 from .extensions import canonical_tags, is_canonical, uri_for
 from .results import PLUGIN_NAME as RESULTS_PLUGIN
 from .results import ResultsPlugin
@@ -65,7 +66,9 @@ def pytest_configure(config: pytest.Config) -> None:
             "markers",
             f"{capability.value}: OpenFeature provider TCK capability {capability.tag}",
         )
-    config.pluginmanager.register(ResultsPlugin(config), RESULTS_PLUGIN)
+    emitter = ReportEmitter(config)
+    config.pluginmanager.register(emitter, "openfeature-tck-report")
+    config.pluginmanager.register(ResultsPlugin(config, emitter), RESULTS_PLUGIN)
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
@@ -276,7 +279,9 @@ def tck_backend(compose_backend: ComposeBackend) -> typing.Iterator[RunningBacke
 
 
 @pytest.fixture
-def tck_state(tck_config: TckConfig) -> typing.Iterator[TckState]:
+def tck_state(
+    request: pytest.FixtureRequest, tck_config: TckConfig
+) -> typing.Iterator[TckState]:
     """Per-scenario state, carried between step definitions."""
     # Resetting here rather than in an autouse fixture ties the reset to the
     # scenarios that actually use the TCK, and guarantees it happens after the
@@ -285,6 +290,9 @@ def tck_state(tck_config: TckConfig) -> typing.Iterator[TckState]:
     tck_config.control.prepare_scenario()
     state = TckState(config=tck_config)
     yield state
+    # The provider is identified in the report by what it called itself, and the
+    # only thing that ever holds an instance is the scenario that made one.
+    observe_provider_name(request.config, tck_config, state.provider_name)
     state.teardown()
 
 
