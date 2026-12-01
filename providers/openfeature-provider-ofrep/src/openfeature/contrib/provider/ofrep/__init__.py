@@ -157,7 +157,7 @@ class OFREPProvider(AbstractProvider):
         return FlagResolutionDetails(
             value=value,
             reason=Reason[data["reason"]],
-            variant=data["variant"],
+            variant=data.get("variant"),
             flag_metadata=data.get("metadata", {}),
         )
 
