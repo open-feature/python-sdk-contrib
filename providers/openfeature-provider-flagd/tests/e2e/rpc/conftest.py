@@ -12,6 +12,10 @@ feature_list = [
     "~deprecated",
     "~fractional-v1",
     "~fractional-v2",
+    # flagd v0.19.0 in the v3.12.0 testbed image does not support resolve yet
+    "~resolve",
+    # event-payload steps for this are not bound yet
+    "~change-event-excludes-unchanged",
 ]
 
 
