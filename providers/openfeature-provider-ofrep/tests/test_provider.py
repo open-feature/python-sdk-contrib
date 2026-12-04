@@ -157,6 +157,23 @@ def test_provider_invalid_context(ofrep_provider, requests_mock):
         ofrep_provider.resolve_boolean_details("flag_key", False)
 
 
+def test_provider_error_without_details(ofrep_provider, requests_mock):
+    requests_mock.post(
+        "http://localhost:8080/ofrep/v1/evaluate/flags/flag_key",
+        status_code=400,
+        json={
+            "key": "flag_key",
+            "errorCode": "INVALID_CONTEXT",
+        },
+    )
+
+    with pytest.raises(InvalidContextError) as exc_info:
+        ofrep_provider.resolve_boolean_details("flag_key", False)
+
+    assert exc_info.value.error_code == ErrorCode.INVALID_CONTEXT
+    assert exc_info.value.error_message is None
+
+
 def test_provider_invalid_error_code_logs_warning(
     ofrep_provider, requests_mock, caplog
 ):
