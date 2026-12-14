@@ -69,6 +69,7 @@ jobs:
 
   build:
     needs: changes
+    if: needs.changes.outputs.packages != '[]'
     runs-on: ubuntu-latest
     strategy:
       matrix:
