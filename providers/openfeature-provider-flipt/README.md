@@ -8,6 +8,7 @@ This provider performs flag evaluations via HTTP.
 ## Table of Contents
 
 - [Installation](#installation)
+- [Configuration](#configuration)
 - [License](#license)
 
 ## Installation
