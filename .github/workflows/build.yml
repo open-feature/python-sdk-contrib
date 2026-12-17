@@ -16,6 +16,7 @@ on:
       - reopened
     branches:
       - main
+      - ci/codecov-carryforward-flags
 
 permissions:
   contents: read

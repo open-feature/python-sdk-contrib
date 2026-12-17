@@ -21,3 +21,5 @@ Implement the `Evaluator` protocol to create a custom evaluator for the flagd pr
 ## License
 
 Apache 2.0 - See [LICENSE](./LICENSE) for details.
+
+This line exists only to make this package the sole build in a Codecov carryforward test, and is never merged.
