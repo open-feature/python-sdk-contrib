@@ -1,7 +1,7 @@
 import threading
 import time
 import unittest
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock, call, patch
 
 import grpc
 from google.protobuf.json_format import MessageToDict
@@ -197,3 +197,19 @@ class TestGrpcWatcher(unittest.TestCase):
         self.assertIn("metadata", kwargs)
         metadata = kwargs["metadata"]
         self.assertEqual(metadata, (("flagd-selector", "test-selector"),))
+
+    def test_shutdown_unsubscribes_watcher_before_closing_channel(self):
+        channel = self.grpc_watcher.channel
+        self.grpc_watcher.shutdown()
+        self.assertEqual(
+            channel.mock_calls,
+            [
+                call.unsubscribe(self.grpc_watcher._state_change_callback),
+                call.close(),
+            ],
+        )
+
+    def test_state_change_callback_ignored_after_shutdown(self):
+        self.grpc_watcher.shutdown()
+        self.grpc_watcher._state_change_callback(grpc.ChannelConnectivity.READY)
+        self.assertIsNone(self.grpc_watcher.thread)

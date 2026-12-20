@@ -157,7 +157,7 @@ class GrpcWatcher(FlagStateConnector):
 
     def _state_change_callback(self, new_state: grpc.ChannelConnectivity) -> None:
         logger.debug(f"gRPC state change: {new_state}")
-        if self._is_fatal:
+        if self._is_fatal or self._shutdown_event.is_set():
             return
         if (
             new_state == grpc.ChannelConnectivity.READY
@@ -201,6 +201,12 @@ class GrpcWatcher(FlagStateConnector):
     def shutdown(self) -> None:
         self.active = False
         self._shutdown_event.set()
+        if self.timer and self.timer.is_alive():
+            self.timer.cancel()
+        # Stop the connectivity watcher before closing the channel, otherwise
+        # gRPC's poller can invoke the callback on a closed channel and log
+        # "Cannot invoke RPC: Channel closed!" after a clean shutdown.
+        self.channel.unsubscribe(self._state_change_callback)
         self.channel.close()
 
     def _create_request_args(self) -> dict:
