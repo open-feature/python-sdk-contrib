@@ -89,7 +89,7 @@ def test_after_evaluation_error(mock_get_current_span):
             "feature_flag.result.value": "false",
             "feature_flag.result.reason": "error",
             "error.type": "flag_not_found",
-            "error.message": "Flag not found: flag_key",
+            "feature_flag.error.message": "Flag not found: flag_key",
         },
     )
 

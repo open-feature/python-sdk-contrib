@@ -39,36 +39,47 @@ jobs:
             hooks/openfeature-hooks-opentelemetry:
               - 'hooks/openfeature-hooks-opentelemetry/**'
               - 'uv.lock'
+              - 'codecov.yml'
             providers/openfeature-provider-aws-ssm:
               - 'providers/openfeature-provider-aws-ssm/**'
               - 'uv.lock'
+              - 'codecov.yml'
             providers/openfeature-provider-env-var:
               - 'providers/openfeature-provider-env-var/**'
               - 'uv.lock'
+              - 'codecov.yml'
             providers/openfeature-provider-flagd:
               - 'providers/openfeature-provider-flagd/**'
               - 'uv.lock'
+              - 'codecov.yml'
             providers/openfeature-provider-flipt:
               - 'providers/openfeature-provider-flipt/**'
               - 'uv.lock'
+              - 'codecov.yml'
             providers/openfeature-provider-ofrep:
               - 'providers/openfeature-provider-ofrep/**'
               - 'uv.lock'
+              - 'codecov.yml'
             providers/openfeature-provider-unleash:
               - 'providers/openfeature-provider-unleash/**'
               - 'uv.lock'
+              - 'codecov.yml'
             tools/openfeature-flagd-api:
               - 'tools/openfeature-flagd-api/**'
               - 'uv.lock'
+              - 'codecov.yml'
             tools/openfeature-flagd-core:
               - 'tools/openfeature-flagd-core/**'
               - 'uv.lock'
+              - 'codecov.yml'
             tools/openfeature-flagd-api-testkit:
               - 'tools/openfeature-flagd-api-testkit/**'
               - 'uv.lock'
+              - 'codecov.yml'
 
   build:
     needs: changes
+    if: needs.changes.outputs.packages != '[]'
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -103,10 +114,18 @@ jobs:
         run: poe cov
 
       - if: matrix.python-version == env.TARGET_PYTHON_VERSION
+        name: Derive the Codecov flag for ${{ matrix.package }}
+        id: coverage-flag
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: echo "name=${PACKAGE##*/}" >> "$GITHUB_OUTPUT"
+
+      - if: matrix.python-version == env.TARGET_PYTHON_VERSION
         name: Upload coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           name: Code Coverage for ${{ matrix.package }} on Python ${{ matrix.python-version }}
+          flags: ${{ steps.coverage-flag.outputs.name }}
           directory: ${{ matrix.package }}
           fail_ci_if_error: true # optional (default = false)
           verbose: true # optional (default = false)
@@ -136,10 +155,22 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: python
           config-file: ./.github/codeql-config.yml
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+
+  ci-gate:
+    name: CI Gate
+    if: always()
+    needs: [changes, build, lint, sast]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: open-feature/.github/actions/ci-gate@ce08d12fe76df42671d9fe1c4ef973c6f9ca71ec # main
+        with:
+          needs-json: ${{ toJSON(needs) }}
+          allowed-skips: build
