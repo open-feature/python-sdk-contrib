@@ -299,11 +299,13 @@ def _parse_env_timeout(value: str | None) -> float:
         raise ValueError(
             f"Invalid {ENV_TIMEOUT_MS} {value!r}: expected a number of milliseconds"
         ) from None
-    if not math.isfinite(timeout_ms) or timeout_ms <= 0:
+    # Validate after converting, since tiny values such as 1e-321 round to 0 seconds.
+    timeout = timeout_ms / 1000
+    if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError(
             f"Invalid {ENV_TIMEOUT_MS} {value!r}: must be a positive number"
         )
-    return timeout_ms / 1000
+    return timeout
 
 
 def _build_request_data(
