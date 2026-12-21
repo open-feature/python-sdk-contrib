@@ -56,6 +56,7 @@ class GrpcWatcher(FlagStateConnector):
         self.connected = False
         self._is_fatal = False
         self._shutdown_event = threading.Event()
+        self._lock = threading.RLock()
         self.thread: threading.Thread | None = None
         self.timer: threading.Timer | None = None
 
@@ -157,8 +158,12 @@ class GrpcWatcher(FlagStateConnector):
 
     def _state_change_callback(self, new_state: grpc.ChannelConnectivity) -> None:
         logger.debug(f"gRPC state change: {new_state}")
-        if self._is_fatal or self._shutdown_event.is_set():
-            return
+        with self._lock:
+            if self._is_fatal or self._shutdown_event.is_set():
+                return
+            self._handle_state_change(new_state)
+
+    def _handle_state_change(self, new_state: grpc.ChannelConnectivity) -> None:
         if (
             new_state == grpc.ChannelConnectivity.READY
             or new_state == grpc.ChannelConnectivity.IDLE
@@ -190,19 +195,23 @@ class GrpcWatcher(FlagStateConnector):
             self.connected = False
 
     def emit_error(self) -> None:
-        logger.debug("gRPC error emitted")
-        self.emit_provider_error(
-            ProviderEventDetails(
-                message="gRPC sync disconnected, reconnecting",
-                error_code=ErrorCode.GENERAL,
+        with self._lock:
+            if self._shutdown_event.is_set():
+                return
+            logger.debug("gRPC error emitted")
+            self.emit_provider_error(
+                ProviderEventDetails(
+                    message="gRPC sync disconnected, reconnecting",
+                    error_code=ErrorCode.GENERAL,
+                )
             )
-        )
 
     def shutdown(self) -> None:
         self.active = False
-        self._shutdown_event.set()
-        if self.timer and self.timer.is_alive():
-            self.timer.cancel()
+        with self._lock:
+            self._shutdown_event.set()
+            if self.timer and self.timer.is_alive():
+                self.timer.cancel()
         # Stop the connectivity watcher before closing the channel, otherwise
         # gRPC's poller can invoke the callback on a closed channel and log
         # "Cannot invoke RPC: Channel closed!" after a clean shutdown.
