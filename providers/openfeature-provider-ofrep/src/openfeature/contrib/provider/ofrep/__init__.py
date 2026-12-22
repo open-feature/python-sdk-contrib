@@ -281,7 +281,9 @@ def _parse_env_headers(value: str | None) -> dict[str, str]:
             )
         try:
             check_header_validity((name, header_value))
-        except InvalidHeader:
+            # http.client sends header values as Latin-1
+            header_value.encode("latin-1")
+        except (InvalidHeader, UnicodeEncodeError):
             raise ValueError(
                 f"Invalid {ENV_HEADERS} entry {position}: invalid header name or value"
             ) from None
