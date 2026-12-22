@@ -50,6 +50,9 @@ ENV_TIMEOUT_MS = "OFREP_TIMEOUT_MS"
 
 DEFAULT_TIMEOUT_SECONDS = 5.0
 
+# Sockets reject timeouts above INT_MAX milliseconds on some platforms (e.g. Windows)
+_MAX_TIMEOUT_MS = 2**31 - 1
+
 _HEADER_NAME_PATTERN = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 
 
@@ -306,6 +309,10 @@ def _parse_env_timeout(value: str | None) -> float:
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError(
             f"Invalid {ENV_TIMEOUT_MS} {value!r}: must be a positive number"
+        )
+    if timeout_ms > _MAX_TIMEOUT_MS:
+        raise ValueError(
+            f"Invalid {ENV_TIMEOUT_MS} {value!r}: must be at most {_MAX_TIMEOUT_MS}"
         )
     return timeout
 

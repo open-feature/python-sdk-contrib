@@ -88,11 +88,18 @@ def test_provider_arguments_take_precedence_over_env(clean_env, requests_mock):
     assert "X-Env" not in requests_mock.last_request.headers
 
 
-@pytest.mark.parametrize("value", ("abc", "0", "-5", "nan", "inf", "1e-321"))
+@pytest.mark.parametrize(
+    "value", ("abc", "0", "-5", "nan", "inf", "1e-321", "2147483648", "1e300")
+)
 def test_provider_invalid_timeout_env(clean_env, value):
     clean_env.setenv("OFREP_TIMEOUT_MS", value)
     with pytest.raises(ValueError, match="OFREP_TIMEOUT_MS"):
         OFREPProvider("http://localhost:8080")
+
+
+def test_provider_max_timeout_env(clean_env):
+    clean_env.setenv("OFREP_TIMEOUT_MS", "2147483647")
+    assert OFREPProvider("http://localhost:8080").timeout == 2147483.647
 
 
 @pytest.mark.parametrize(
