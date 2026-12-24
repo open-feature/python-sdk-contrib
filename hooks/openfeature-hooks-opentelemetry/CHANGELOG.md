@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.4.0](https://github.com/open-feature/python-sdk-contrib/compare/openfeature-hooks-opentelemetry/v0.3.1...openfeature-hooks-opentelemetry/v0.4.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* **opentelemetry:** use feature flag error message ([#493](https://github.com/open-feature/python-sdk-contrib/issues/493))
+* drop Python 3.9 support ([#364](https://github.com/open-feature/python-sdk-contrib/issues/364))
+
+### chore
+
+* drop Python 3.9 support ([#364](https://github.com/open-feature/python-sdk-contrib/issues/364)) ([0ecd1d4](https://github.com/open-feature/python-sdk-contrib/commit/0ecd1d4c41e96f90b019a76ce9c3b1f70f2a23a4))
+
+
+### 🐛 Bug Fixes
+
+* **opentelemetry:** use feature flag error message ([#493](https://github.com/open-feature/python-sdk-contrib/issues/493)) ([af8bc00](https://github.com/open-feature/python-sdk-contrib/commit/af8bc0056e8458ae4b03fe01a5792699827bd622))
+
 ## [0.3.1](https://github.com/open-feature/python-sdk-contrib/compare/openfeature-hooks-opentelemetry/v0.3.0...openfeature-hooks-opentelemetry/v0.3.1) (2026-02-17)
 
 
