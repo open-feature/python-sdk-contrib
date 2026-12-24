@@ -12,6 +12,8 @@ feature_list = [
     "~deprecated",
     "~fractional-v1",
     "~fractional-v2",
+    # event-payload steps for this are not bound yet
+    "~change-event-excludes-unchanged",
 ]
 
 
