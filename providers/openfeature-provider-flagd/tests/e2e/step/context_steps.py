@@ -13,8 +13,9 @@ def evaluation_context() -> EvaluationContext:
 
 
 @given(
-    parsers.cfparse(
-        'a context containing a targeting key with value "{targeting_key}"'
+    # re, not cfparse, so an empty targeting key matches
+    parsers.re(
+        r'a context containing a targeting key with value "(?P<targeting_key>[^"]*)"'
     ),
 )
 def assign_targeting_context(evaluation_context: EvaluationContext, targeting_key: str):
