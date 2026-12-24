@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.6.2](https://github.com/open-feature/python-sdk-contrib/compare/openfeature-provider-flagd/v0.6.1...openfeature-provider-flagd/v0.6.2) (2026-12-24)
+
+
+### `resolve` targeting operator
+
+This release adds support for `resolve`, a terminal targeting operator: wherever a rule would return a variant name, it can return `resolve` instead, ending evaluation with that variant plus a custom reason and metadata ([ADR](https://github.com/open-feature/flagd/blob/main/docs/architecture-decisions/targeting-variant-metadata.md)).
+
+Currently every rule-driven result reports `TARGETING_MATCH`, so consumers can't tell which branch of a rule fired, or why. With `resolve`, each branch can say so, e.g. reason `BETA_TESTER` with `details: "internal beta list"`.
+
+> [!IMPORTANT]
+> Upgrade flagd and all in-process providers before using `resolve` in flag configurations. Older versions don't support it, and fail to evaluate flags that use it.
+
+See [flagd/#2090](https://github.com/open-feature/flagd/issues/2090) for the supported versions.
+
+### ✨ New Features
+
+* **flagd-core:** add resolve operator ([#486](https://github.com/open-feature/python-sdk-contrib/issues/486)) ([dbdfbb9](https://github.com/open-feature/python-sdk-contrib/commit/dbdfbb9b9d96e94778c72ec36d99c8545a29bb53))
+
 ## [0.6.1](https://github.com/open-feature/python-sdk-contrib/compare/openfeature-provider-flagd/v0.6.0...openfeature-provider-flagd/v0.6.1) (2026-10-22)
 
 
