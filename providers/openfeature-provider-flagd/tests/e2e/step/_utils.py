@@ -22,7 +22,7 @@ JsonObject: typing.TypeAlias = dict | list
 JsonPrimitive: typing.TypeAlias = str | bool | float | int | JsonObject
 
 
-def wait_for(pred, poll_sec=2, timeout_sec=10):
+def wait_for(pred, poll_sec=0.05, timeout_sec=10):
     start = time.time()
     while not (ok := pred()) and (time.time() - start < timeout_sec):
         time.sleep(poll_sec)

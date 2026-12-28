@@ -113,6 +113,50 @@ class TestIntegerResolution:
 
 
 class TestFloatResolution:
+    @pytest.mark.parametrize("boolean_value", [True, False])
+    def test_boolean_flag_cannot_resolve_as_float(self, boolean_value: bool) -> None:
+        core = FlagdCore()
+        core.set_flags(
+            json.dumps(
+                {
+                    "flags": {
+                        "boolean": {
+                            "state": "ENABLED",
+                            "variants": {"value": boolean_value},
+                            "defaultVariant": "value",
+                        }
+                    }
+                }
+            )
+        )
+
+        with pytest.raises(TypeMismatchError):
+            core.resolve_float_value("boolean", 0.5)
+
+    @pytest.mark.parametrize("boolean_value", [True, False])
+    def test_targeted_boolean_cannot_resolve_as_float(
+        self, boolean_value: bool
+    ) -> None:
+        core = FlagdCore()
+        core.set_flags(
+            json.dumps(
+                {
+                    "flags": {
+                        "boolean": {
+                            "state": "ENABLED",
+                            "variants": {"true": True, "false": False, "fallback": 0.5},
+                            "defaultVariant": "fallback",
+                            "targeting": {"==": [{"var": "enabled"}, True]},
+                        }
+                    }
+                }
+            )
+        )
+        context = EvaluationContext(attributes={"enabled": boolean_value})
+
+        with pytest.raises(TypeMismatchError):
+            core.resolve_float_value("boolean", 0.5, context)
+
     def test_resolve_float(self, core: FlagdCore) -> None:
         result = core.resolve_float_value("float-flag", 0.0)
         assert result.value == 0.5
@@ -270,6 +314,29 @@ class TestTargeting:
         result = core.resolve_string_value("targeted-flag", "fallback", ctx)
         assert result.value == "bye"
         assert result.variant == "bye"
+        assert result.reason == Reason.TARGETING_MATCH
+
+    @pytest.mark.parametrize(("matches", "variant"), [(True, "true"), (False, "false")])
+    def test_boolean_targeting_result_selects_string_key(
+        self, matches: bool, variant: str
+    ) -> None:
+        """A boolean targeting result selects the "true" / "false" variant key."""
+        c = FlagdCore()
+        c.set_flags(
+            {
+                "flags": {
+                    "bool-keys": {
+                        "state": "ENABLED",
+                        "variants": {"true": "yes", "false": "no"},
+                        "defaultVariant": "false",
+                        "targeting": {"==": [{"var": "x"}, "match"]},
+                    }
+                }
+            }
+        )
+        ctx = EvaluationContext(attributes={"x": "match" if matches else "other"})
+        result = c.resolve_string_value("bool-keys", "fallback", ctx)
+        assert result.variant == variant
         assert result.reason == Reason.TARGETING_MATCH
 
     def test_targeting_returns_none_falls_to_default(self, core: FlagdCore) -> None:
