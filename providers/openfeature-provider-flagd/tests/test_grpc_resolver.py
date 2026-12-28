@@ -230,6 +230,60 @@ class TestGrpcResolver(unittest.TestCase):
         self.assertEqual(err_details.error_code, ErrorCode.GENERAL)
         self.grpc_resolver.shutdown()
 
+    def test_in_flight_timer_callback_does_not_emit_error_after_recovery(self):
+        self.grpc_resolver.connected = True
+        self.grpc_resolver.retry_grace_period = 10
+
+        self.grpc_resolver._handle_rpc_error(FakeRpcError())
+        stale_generation = self.grpc_resolver._timer_generation
+
+        self.grpc_resolver._handle_event_stream_message(
+            evaluation_pb2.EventStreamResponse(type="provider_ready")
+        )
+        # Simulate a timer callback that had already woken up before cancel() ran.
+        self.grpc_resolver._emit_error_for_generation(stale_generation)
+
+        self.grpc_resolver.emit_provider_ready.assert_called_once()
+        self.grpc_resolver.emit_provider_error.assert_not_called()
+        self.grpc_resolver.shutdown()
+
+    def test_zero_grace_period_publishes_stale_before_error(self):
+        events: list[str] = []
+        self.grpc_resolver.emit_provider_stale = lambda _details: events.append("stale")
+        self.grpc_resolver.emit_provider_error = lambda _details: events.append("error")
+        self.grpc_resolver.connected = True
+        self.grpc_resolver.retry_grace_period = 0
+
+        self.grpc_resolver._handle_rpc_error(FakeRpcError())
+        time.sleep(0.05)
+
+        self.assertEqual(events, ["stale", "error"])
+        self.grpc_resolver.shutdown()
+
+    def test_transient_failure_before_initial_connection_does_not_emit_stale(self):
+        self.grpc_resolver._state_change_callback(
+            grpc.ChannelConnectivity.TRANSIENT_FAILURE
+        )
+        self.grpc_resolver.emit_provider_stale.assert_not_called()
+        self.assertIsNone(self.grpc_resolver.timer)
+
+        # Once established, a channel failure enters STALE once per outage.
+        self.grpc_resolver._handle_event_stream_message(
+            evaluation_pb2.EventStreamResponse(type="provider_ready")
+        )
+        self.grpc_resolver.retry_grace_period = 0
+        self.grpc_resolver._state_change_callback(
+            grpc.ChannelConnectivity.TRANSIENT_FAILURE
+        )
+        time.sleep(0.05)
+        self.grpc_resolver._state_change_callback(
+            grpc.ChannelConnectivity.TRANSIENT_FAILURE
+        )
+
+        self.grpc_resolver.emit_provider_stale.assert_called_once()
+        self.grpc_resolver.emit_provider_error.assert_called_once()
+        self.grpc_resolver.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

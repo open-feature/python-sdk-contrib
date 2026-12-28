@@ -271,3 +271,59 @@ class TestGrpcWatcher(unittest.TestCase):
 
         self.grpc_watcher.emit_provider_stale.assert_not_called()
         self.assertIsNone(self.grpc_watcher.timer)
+
+    def test_in_flight_timer_callback_does_not_emit_error_after_recovery(self):
+        self.grpc_watcher.connected = True
+        self.grpc_watcher.retry_grace_period = 10
+
+        self.grpc_watcher._handle_rpc_error(FakeRpcError())
+        stale_generation = self.grpc_watcher._timer_generation
+
+        self.grpc_watcher._handle_flag_response(
+            SyncFlagsResponse(flag_configuration='{"flag_key": "flag_value"}'),
+            self.mock_metadata,
+        )
+        # Simulate a timer callback that had already woken up before cancel() ran.
+        self.grpc_watcher._emit_error_for_generation(stale_generation)
+
+        self.assertTrue(self.provider_done)
+        self.grpc_watcher.emit_provider_error.assert_not_called()
+        self.grpc_watcher.shutdown()
+
+    def test_zero_grace_period_publishes_stale_before_error(self):
+        events: list[str] = []
+        self.grpc_watcher.emit_provider_stale = lambda _details: events.append("stale")
+        self.grpc_watcher.emit_provider_error = lambda _details: events.append("error")
+        self.grpc_watcher.connected = True
+        self.grpc_watcher.retry_grace_period = 0
+
+        self.grpc_watcher._handle_rpc_error(FakeRpcError())
+        time.sleep(0.05)
+
+        self.assertEqual(events, ["stale", "error"])
+        self.grpc_watcher.shutdown()
+
+    def test_transient_failure_before_initial_connection_does_not_emit_stale(self):
+        self.grpc_watcher._state_change_callback(
+            grpc.ChannelConnectivity.TRANSIENT_FAILURE
+        )
+        self.grpc_watcher.emit_provider_stale.assert_not_called()
+        self.assertIsNone(self.grpc_watcher.timer)
+
+        # Once established, a channel failure enters STALE once per outage.
+        self.grpc_watcher._handle_flag_response(
+            SyncFlagsResponse(flag_configuration='{"flag_key": "flag_value"}'),
+            self.mock_metadata,
+        )
+        self.grpc_watcher.retry_grace_period = 0
+        self.grpc_watcher._state_change_callback(
+            grpc.ChannelConnectivity.TRANSIENT_FAILURE
+        )
+        time.sleep(0.05)
+        self.grpc_watcher._state_change_callback(
+            grpc.ChannelConnectivity.TRANSIENT_FAILURE
+        )
+
+        self.grpc_watcher.emit_provider_stale.assert_called_once()
+        self.grpc_watcher.emit_provider_error.assert_called_once()
+        self.grpc_watcher.shutdown()
