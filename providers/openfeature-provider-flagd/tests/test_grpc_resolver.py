@@ -361,6 +361,19 @@ class TestGrpcResolver(unittest.TestCase):
         self.grpc_resolver._cancel_error_timer()
         self.grpc_resolver.emit_provider_error.assert_not_called()
 
+    def test_connected_is_set_only_after_ready_callback_completes(self):
+        connected_during_callback: list[bool] = []
+        self.grpc_resolver.emit_provider_ready = lambda _details: (
+            connected_during_callback.append(self.grpc_resolver.connected)
+        )
+
+        self.grpc_resolver._handle_event_stream_message(
+            evaluation_pb2.EventStreamResponse(type="provider_ready")
+        )
+
+        self.assertEqual(connected_during_callback, [False])
+        self.assertTrue(self.grpc_resolver.connected)
+
 
 if __name__ == "__main__":
     unittest.main()

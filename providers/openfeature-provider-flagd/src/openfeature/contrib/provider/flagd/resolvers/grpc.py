@@ -335,11 +335,13 @@ class GrpcResolver:
                         return
                     self._cancel_error_timer_locked()
                     self._in_outage = False
-                    self.connected = True
-                    self._has_connected = True
                 self.emit_provider_ready(
                     ProviderEventDetails(message="gRPC sync connection established")
                 )
+                with self._state_lock:
+                    if self.active and not self._is_fatal:
+                        self.connected = True
+                        self._has_connected = True
         elif message.type == "configuration_change":
             msg_dict = MessageToDict(message)
             data = msg_dict.get("data", {})

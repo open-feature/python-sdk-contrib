@@ -403,3 +403,21 @@ class TestGrpcWatcher(unittest.TestCase):
         self.grpc_watcher.emit_error()
         self.grpc_watcher._cancel_error_timer()
         self.grpc_watcher.emit_provider_error.assert_not_called()
+
+    def test_connected_is_set_only_after_ready_callback_installs_context(self):
+        connected_during_callback: list[bool] = []
+
+        def check_connected(details: ProviderEventDetails, context: dict):
+            connected_during_callback.append(self.grpc_watcher.connected)
+            self.provider_ready(details, context)
+
+        self.grpc_watcher.emit_provider_ready = check_connected
+
+        self.grpc_watcher._handle_flag_response(
+            SyncFlagsResponse(flag_configuration='{"flag_key": "flag_value"}'),
+            self.mock_metadata,
+        )
+
+        self.assertEqual(connected_during_callback, [False])
+        self.assertTrue(self.grpc_watcher.connected)
+        self.assertEqual(self.context, MessageToDict(self.mock_metadata.metadata))

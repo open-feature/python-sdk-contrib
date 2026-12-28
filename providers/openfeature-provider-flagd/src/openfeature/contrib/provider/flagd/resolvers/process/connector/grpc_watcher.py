@@ -324,8 +324,6 @@ class GrpcWatcher(FlagStateConnector):
                 if not self.connected:
                     self._cancel_error_timer_locked()
                     self._in_outage = False
-                    self.connected = True
-                    self._has_connected = True
                     should_emit_ready = True
             if should_emit_ready:
                 context_values = {}
@@ -337,6 +335,10 @@ class GrpcWatcher(FlagStateConnector):
                     ProviderEventDetails(message="gRPC sync connection established"),
                     context_values,
                 )
+                with self._state_lock:
+                    if self.active and not self._is_fatal:
+                        self.connected = True
+                        self._has_connected = True
 
         if not self.active:
             logger.debug("Terminating gRPC sync thread")
