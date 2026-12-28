@@ -11,6 +11,7 @@ from openfeature.contrib.provider.flagd.resolvers.grpc import (
     FLAGD_SELECTOR_HEADER,
     GrpcResolver,
 )
+from openfeature.exception import ParseError
 from openfeature.schemas.protobuf.flagd.evaluation.v2 import evaluation_pb2
 
 
@@ -236,6 +237,55 @@ class TestGrpcResolver(unittest.TestCase):
         timer_class.return_value.start.assert_called_once()
         timer_class.call_args.args[1]()
         self.emit_provider_error.assert_called_once()
+
+    def test_unexpected_stream_error_during_shutdown_does_not_mark_stale(self):
+        self.grpc_resolver.active = False
+        self.grpc_resolver.stub.EventStream = Mock(side_effect=RuntimeError("closed"))
+
+        self.grpc_resolver.listen()
+
+        self.emit_provider_stale.assert_not_called()
+
+    def test_listen_keeps_retrying_after_unparsable_flag_data(self):
+        self.grpc_resolver.stub.EventStream = Mock(
+            return_value=iter(
+                [evaluation_pb2.EventStreamResponse(type="provider_ready")]
+            )
+        )
+
+        with (
+            patch.object(
+                self.grpc_resolver,
+                "_handle_event_stream_message",
+                side_effect=ParseError("bad flags"),
+            ),
+            patch.object(
+                self.grpc_resolver,
+                "_wait_before_reconnect",
+                side_effect=lambda: setattr(self.grpc_resolver, "active", False),
+            ) as wait_before_reconnect,
+        ):
+            self.grpc_resolver.listen()
+
+        wait_before_reconnect.assert_called_once()
+        self.emit_provider_stale.assert_not_called()
+
+    def test_transient_failure_marks_stale_once(self):
+        self.grpc_resolver.connected = True
+
+        with patch(
+            "openfeature.contrib.provider.flagd.resolvers.grpc.threading.Timer"
+        ) as timer_class:
+            self.grpc_resolver._state_change_callback(
+                grpc.ChannelConnectivity.TRANSIENT_FAILURE
+            )
+            self.grpc_resolver._state_change_callback(
+                grpc.ChannelConnectivity.TRANSIENT_FAILURE
+            )
+
+        self.assertFalse(self.grpc_resolver.connected)
+        self.emit_provider_stale.assert_called_once()
+        timer_class.return_value.start.assert_called_once()
 
     def test_provider_ready_cancels_event_stream_error_timer(self):
         timer = Mock()

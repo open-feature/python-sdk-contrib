@@ -14,6 +14,7 @@ from openfeature.contrib.provider.flagd.resolvers.process.connector.grpc_watcher
 )
 from openfeature.contrib.provider.flagd.resolvers.process.flags import FlagStore
 from openfeature.event import ProviderEventDetails
+from openfeature.exception import ParseError
 from openfeature.schemas.protobuf.flagd.sync.v1.sync_pb2 import (
     GetMetadataResponse,
     SyncFlagsRequest,
@@ -231,6 +232,57 @@ class TestGrpcWatcher(unittest.TestCase):
         self.assertIsNone(self.grpc_watcher.timer)
         timer.cancel.assert_called_once()
         self.assertEqual(events, ["cancel", "ready"])
+
+    def test_listen_once_ignores_unexpected_error_during_shutdown(self):
+        self.grpc_watcher.active = False
+        self.mock_stub.SyncFlags = Mock(side_effect=RuntimeError("stream closed"))
+
+        self.assertFalse(self.grpc_watcher._listen_once({}, {}))
+
+        self.emit_provider_stale.assert_not_called()
+
+    def test_listen_once_ignores_invalid_json(self):
+        self.mock_stub.SyncFlags = Mock(
+            return_value=iter([SyncFlagsResponse(flag_configuration="not json")])
+        )
+
+        self.assertFalse(self.grpc_watcher._listen_once({}, {}))
+
+        self.emit_provider_stale.assert_not_called()
+
+    def test_listen_once_ignores_unparsable_flag_data(self):
+        self.grpc_watcher.flag_store.update.side_effect = ParseError("bad flags")
+        self.mock_stub.SyncFlags = Mock(
+            return_value=iter([SyncFlagsResponse(flag_configuration="{}")])
+        )
+
+        self.assertFalse(self.grpc_watcher._listen_once({}, {}))
+
+        self.emit_provider_stale.assert_not_called()
+
+    def test_mark_stale_keeps_one_running_grace_timer(self):
+        timer = Mock(spec=threading.Timer)
+        timer.is_alive.return_value = True
+        self.grpc_watcher.timer = timer
+
+        with patch(
+            "openfeature.contrib.provider.flagd.resolvers.process.connector.grpc_watcher.threading.Timer"
+        ) as timer_class:
+            self.grpc_watcher._mark_stale()
+
+        timer_class.assert_not_called()
+        self.assertIs(self.grpc_watcher.timer, timer)
+        self.emit_provider_stale.assert_called_once()
+
+    def test_transient_failure_marks_provider_stale(self):
+        self.grpc_watcher.connected = True
+
+        with patch.object(self.grpc_watcher, "_mark_stale") as mark_stale:
+            self.grpc_watcher._state_change_callback(
+                grpc.ChannelConnectivity.TRANSIENT_FAILURE
+            )
+
+        mark_stale.assert_called_once()
 
     def test_selector_passed_via_both_metadata_and_body(self):
         """Test that selector is passed via both gRPC metadata header and request body for backward compatibility"""
