@@ -2,11 +2,16 @@ import copy
 import json
 import logging
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 
 from openfeature.contrib.tools.flagd.core import FlagdCore
-from openfeature.contrib.tools.flagd.core.schema import validate_flag_configuration
+from openfeature.contrib.tools.flagd.core.schema import (
+    _format_json_path,
+    _normalize_mappings,
+    validate_flag_configuration,
+)
 from openfeature.flag_evaluation import Reason
 
 SCHEMAS_SUBMODULE = (
@@ -201,3 +206,72 @@ def test_deeply_nested_config_is_still_applied(
 
     assert len(_schema_warnings(caplog)) == 1
     assert core.resolve_boolean_value("nested-flag", True).value is False
+
+
+def test_valid_mapping_input_passes() -> None:
+    nested = MappingProxyType(
+        {
+            "flags": MappingProxyType(
+                {
+                    "my-flag": MappingProxyType(
+                        {
+                            "state": "ENABLED",
+                            "variants": MappingProxyType({"on": True, "off": False}),
+                            "defaultVariant": "on",
+                        }
+                    )
+                }
+            )
+        }
+    )
+    assert validate_flag_configuration(nested) == []
+
+
+def test_non_mapping_input_reports_type_error() -> None:
+    assert validate_flag_configuration([]) == ["$: does not match the schema ('type')"]  # type: ignore[arg-type]
+    assert validate_flag_configuration(None) == [  # type: ignore[arg-type]
+        "$: does not match the schema ('type')"
+    ]
+
+
+def test_format_json_path_variants() -> None:
+    assert _format_json_path(["data"]) == "$"
+    assert _format_json_path(["data", "flags", "my_flag"]) == "$.flags.my_flag"
+    assert _format_json_path(["data", "flags", "my-flag"]) == "$.flags['my-flag']"
+    assert _format_json_path(["data", "flags", "items", "0", "name"]) == (
+        "$.flags.items[0].name"
+    )
+
+
+def test_dict_with_nested_mapping_proxy_passes() -> None:
+    config = {
+        "flags": {
+            "my-flag": MappingProxyType(
+                {
+                    "state": "ENABLED",
+                    "variants": {"on": True, "off": False},
+                    "defaultVariant": "on",
+                    "targeting": {"in": ["a", MappingProxyType({"var": "x"})]},
+                }
+            )
+        }
+    }
+    assert validate_flag_configuration(config) == []
+
+
+def test_deeply_nested_mapping_normalizes_without_recursion_error() -> None:
+    rule: MappingProxyType = MappingProxyType({"var": "role"})
+    for _ in range(1200):
+        rule = MappingProxyType({"!": [rule]})
+    config = {
+        "flags": {
+            "nested-flag": {
+                "state": "ENABLED",
+                "variants": {"on": True, "off": False},
+                "defaultVariant": "off",
+                "targeting": {"if": [rule, "on", "off"]},
+            }
+        }
+    }
+    normalized = _normalize_mappings(config)
+    assert isinstance(normalized["flags"]["nested-flag"]["targeting"]["if"][0], dict)
