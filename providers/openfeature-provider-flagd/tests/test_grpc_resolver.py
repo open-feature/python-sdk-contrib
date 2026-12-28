@@ -1,4 +1,5 @@
 import json
+import threading
 import time
 import unittest
 from contextlib import suppress
@@ -283,6 +284,82 @@ class TestGrpcResolver(unittest.TestCase):
         self.grpc_resolver.emit_provider_stale.assert_called_once()
         self.grpc_resolver.emit_provider_error.assert_called_once()
         self.grpc_resolver.shutdown()
+
+    def test_shutdown_does_not_deadlock_while_event_callback_is_blocked(self):
+        in_callback = threading.Event()
+        release_callback = threading.Event()
+
+        def blocking_error(_details):
+            in_callback.set()
+            release_callback.wait(timeout=2)
+
+        self.grpc_resolver.emit_provider_error = blocking_error
+        self.grpc_resolver.connected = True
+        self.grpc_resolver.retry_grace_period = 0
+
+        self.grpc_resolver._handle_rpc_error(FakeRpcError())
+        self.assertTrue(in_callback.wait(timeout=1))
+
+        shutdown_done = threading.Event()
+
+        def run_shutdown():
+            self.grpc_resolver.shutdown()
+            shutdown_done.set()
+
+        shutdown_thread = threading.Thread(target=run_shutdown)
+        shutdown_thread.start()
+        try:
+            self.assertTrue(shutdown_done.wait(timeout=1))
+        finally:
+            release_callback.set()
+            shutdown_thread.join(timeout=1)
+
+    def test_shutdown_during_stale_callback_skips_timer_and_blocks_ready(self):
+        self.grpc_resolver.connected = True
+        self.grpc_resolver.emit_provider_stale = lambda _details: (
+            self.grpc_resolver.shutdown()
+        )
+
+        self.grpc_resolver._handle_rpc_error(FakeRpcError())
+        self.assertIsNone(self.grpc_resolver.timer)
+
+        self.grpc_resolver._handle_event_stream_message(
+            evaluation_pb2.EventStreamResponse(type="provider_ready")
+        )
+        self.grpc_resolver.emit_provider_ready.assert_not_called()
+
+    def test_fatal_error_cancels_timer_and_emit_error_respects_active_state(self):
+        self.grpc_resolver.config.fatal_status_codes = ["PERMISSION_DENIED"]
+        self.grpc_resolver.cache = Mock()
+        self.grpc_resolver.emit_error()
+        self.grpc_resolver.cache.clear.assert_called_once()
+        self.grpc_resolver.emit_provider_error.assert_called_once()
+        self.grpc_resolver.emit_provider_error.reset_mock()
+
+        class FatalRpcError(grpc.RpcError):
+            def code(self):
+                return grpc.StatusCode.PERMISSION_DENIED
+
+            def details(self):
+                return "denied"
+
+        self.grpc_resolver.connected = True
+        self.grpc_resolver.retry_grace_period = 10
+        self.grpc_resolver._handle_rpc_error(FakeRpcError())
+        self.assertIsNotNone(self.grpc_resolver.timer)
+
+        should_stop = self.grpc_resolver._handle_rpc_error(FatalRpcError())
+        self.assertTrue(should_stop)
+        self.assertIsNone(self.grpc_resolver.timer)
+        self.grpc_resolver.emit_provider_error.assert_called_once()
+        err_details = self.grpc_resolver.emit_provider_error.call_args.args[0]
+        self.assertEqual(err_details.error_code, ErrorCode.PROVIDER_FATAL)
+
+        # Direct emit_error and _cancel_error_timer after fatal are safe no-ops.
+        self.grpc_resolver.emit_provider_error.reset_mock()
+        self.grpc_resolver.emit_error()
+        self.grpc_resolver._cancel_error_timer()
+        self.grpc_resolver.emit_provider_error.assert_not_called()
 
 
 if __name__ == "__main__":

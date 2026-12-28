@@ -327,3 +327,79 @@ class TestGrpcWatcher(unittest.TestCase):
         self.grpc_watcher.emit_provider_stale.assert_called_once()
         self.grpc_watcher.emit_provider_error.assert_called_once()
         self.grpc_watcher.shutdown()
+
+    def test_shutdown_does_not_deadlock_while_event_callback_is_blocked(self):
+        in_callback = threading.Event()
+        release_callback = threading.Event()
+
+        def blocking_error(_details):
+            in_callback.set()
+            release_callback.wait(timeout=2)
+
+        self.grpc_watcher.emit_provider_error = blocking_error
+        self.grpc_watcher.connected = True
+        self.grpc_watcher.retry_grace_period = 0
+
+        self.grpc_watcher._handle_rpc_error(FakeRpcError())
+        self.assertTrue(in_callback.wait(timeout=1))
+
+        shutdown_done = threading.Event()
+
+        def run_shutdown():
+            self.grpc_watcher.shutdown()
+            shutdown_done.set()
+
+        shutdown_thread = threading.Thread(target=run_shutdown)
+        shutdown_thread.start()
+        try:
+            self.assertTrue(shutdown_done.wait(timeout=1))
+        finally:
+            release_callback.set()
+            shutdown_thread.join(timeout=1)
+
+    def test_shutdown_during_stale_callback_skips_timer_and_terminates_response(self):
+        self.grpc_watcher.connected = True
+        self.grpc_watcher.emit_provider_stale = lambda _details: (
+            self.grpc_watcher.shutdown()
+        )
+
+        self.grpc_watcher._handle_rpc_error(FakeRpcError())
+        self.assertIsNone(self.grpc_watcher.timer)
+
+        should_stop = self.grpc_watcher._handle_flag_response(
+            SyncFlagsResponse(flag_configuration='{"flag_key": "flag_value"}'),
+            self.mock_metadata,
+        )
+        self.assertTrue(should_stop)
+        self.assertFalse(self.provider_done)
+
+    def test_fatal_error_cancels_timer_and_emit_error_respects_active_state(self):
+        self.grpc_watcher.config.fatal_status_codes = ["PERMISSION_DENIED"]
+        self.grpc_watcher.emit_error()
+        self.grpc_watcher.emit_provider_error.assert_called_once()
+        self.grpc_watcher.emit_provider_error.reset_mock()
+
+        class FatalRpcError(grpc.RpcError):
+            def code(self):
+                return grpc.StatusCode.PERMISSION_DENIED
+
+            def details(self):
+                return "denied"
+
+        self.grpc_watcher.connected = True
+        self.grpc_watcher.retry_grace_period = 10
+        self.grpc_watcher._handle_rpc_error(FakeRpcError())
+        self.assertIsNotNone(self.grpc_watcher.timer)
+
+        should_stop = self.grpc_watcher._handle_rpc_error(FatalRpcError())
+        self.assertTrue(should_stop)
+        self.assertIsNone(self.grpc_watcher.timer)
+        self.grpc_watcher.emit_provider_error.assert_called_once()
+        err_details = self.grpc_watcher.emit_provider_error.call_args.args[0]
+        self.assertEqual(err_details.error_code, ErrorCode.PROVIDER_FATAL)
+
+        # Direct emit_error and _cancel_error_timer after fatal are safe no-ops.
+        self.grpc_watcher.emit_provider_error.reset_mock()
+        self.grpc_watcher.emit_error()
+        self.grpc_watcher._cancel_error_timer()
+        self.grpc_watcher.emit_provider_error.assert_not_called()

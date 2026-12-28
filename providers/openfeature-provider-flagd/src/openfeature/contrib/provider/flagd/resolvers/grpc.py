@@ -75,7 +75,8 @@ class GrpcResolver:
         self._in_outage = False
         self._is_fatal = False
         self._shutdown_event = threading.Event()
-        self._state_lock = threading.RLock()
+        self._state_lock = threading.Lock()
+        self._event_lock = threading.RLock()
         self._timer_generation = 0
         self.channel = self._generate_channel(config)
         self.stub = evaluation_pb2_grpc.ServiceStub(self.channel)
@@ -155,7 +156,7 @@ class GrpcResolver:
         with self._state_lock:
             self.active = False
             self._shutdown_event.set()
-            self._cancel_error_timer()
+            self._cancel_error_timer_locked()
         self.channel.unsubscribe(self._state_change_callback)
         self.channel.close()
         if self.cache:
@@ -189,43 +190,50 @@ class GrpcResolver:
     def monitor(self) -> None:
         self.channel.subscribe(self._state_change_callback, try_to_connect=True)
 
+    def _cancel_error_timer_locked(self) -> None:
+        self._timer_generation += 1
+        if self.timer is not None:
+            if self.timer.is_alive():
+                logger.debug("gRPC error timer cancelled")
+            self.timer.cancel()
+            self.timer = None
+
     def _cancel_error_timer(self) -> None:
         with self._state_lock:
-            self._timer_generation += 1
-            if self.timer is not None:
-                if self.timer.is_alive():
-                    logger.debug("gRPC error timer cancelled")
-                self.timer.cancel()
-                self.timer = None
+            self._cancel_error_timer_locked()
 
     def _enter_stale(self) -> None:
-        with self._state_lock:
-            if self._is_fatal or not self.active or self._in_outage:
-                return
-            if self.connected:
-                self._has_connected = True
-            self.connected = False
-            self._in_outage = True
-            self._timer_generation += 1
-            generation = self._timer_generation
+        with self._event_lock:
+            with self._state_lock:
+                if self._is_fatal or not self.active or self._in_outage:
+                    return
+                if self.connected:
+                    self._has_connected = True
+                self.connected = False
+                self._in_outage = True
+                self._timer_generation += 1
+                generation = self._timer_generation
+
             self.emit_provider_stale(
                 ProviderEventDetails(
                     message="gRPC sync disconnected, reconnecting",
                 )
             )
-            if (
-                self._is_fatal
-                or not self.active
-                or self._timer_generation != generation
-            ):
-                return
-            self.timer = threading.Timer(
-                self.retry_grace_period,
-                self._emit_error_for_generation,
-                args=(generation,),
-            )
-            logger.debug("gRPC error timer started")
-            self.timer.start()
+
+            with self._state_lock:
+                if (
+                    self._is_fatal
+                    or not self.active
+                    or self._timer_generation != generation
+                ):
+                    return
+                self.timer = threading.Timer(
+                    self.retry_grace_period,
+                    self._emit_error_for_generation,
+                    args=(generation,),
+                )
+                logger.debug("gRPC error timer started")
+                self.timer.start()
 
     def _state_change_callback(self, new_state: ChannelConnectivity) -> None:
         logger.debug(f"gRPC state change: {new_state}")
@@ -247,18 +255,20 @@ class GrpcResolver:
             # Only transition to STALE after an established connection; startup
             # failures are surfaced by connect() raising ProviderNotReadyError.
             with self._state_lock:
-                if self._has_connected or self.connected:
-                    self._enter_stale()
+                should_enter_stale = self._has_connected or self.connected
+            if should_enter_stale:
+                self._enter_stale()
 
     def _emit_error_for_generation(self, generation: int) -> None:
-        with self._state_lock:
-            if (
-                not self.active
-                or self._is_fatal
-                or self._timer_generation != generation
-            ):
-                return
-            self.timer = None
+        with self._event_lock:
+            with self._state_lock:
+                if (
+                    not self.active
+                    or self._is_fatal
+                    or self._timer_generation != generation
+                ):
+                    return
+                self.timer = None
             self._publish_error()
 
     def _publish_error(self) -> None:
@@ -273,9 +283,10 @@ class GrpcResolver:
         )
 
     def emit_error(self) -> None:
-        with self._state_lock:
-            if not self.active or self._is_fatal:
-                return
+        with self._event_lock:
+            with self._state_lock:
+                if not self.active or self._is_fatal:
+                    return
             self._publish_error()
 
     def _stream_call_args(self) -> GrpcMultiCallableArgs:
@@ -295,10 +306,11 @@ class GrpcResolver:
         code = e.code()
         if code.name in self.config.fatal_status_codes:
             logger.error(f"EventStream fatal error, {code=} {e.details()=}")
-            with self._state_lock:
-                self._is_fatal = True
-                self.active = False
-                self._cancel_error_timer()
+            with self._event_lock:
+                with self._state_lock:
+                    self._is_fatal = True
+                    self.active = False
+                    self._cancel_error_timer_locked()
                 self.emit_provider_error(
                     ProviderEventDetails(
                         message=f"Fatal gRPC status code: {code}",
@@ -308,24 +320,26 @@ class GrpcResolver:
             return True
         logger.debug(f"EventStream error, reconnecting, {code=} {e.details()=}")
         with self._state_lock:
-            if self.active and self.connected:
-                self._enter_stale()
+            should_enter_stale = self.active and self.connected
+        if should_enter_stale:
+            self._enter_stale()
         return False
 
     def _handle_event_stream_message(
         self, message: evaluation_pb2.EventStreamResponse
     ) -> None:
         if message.type == "provider_ready":
-            with self._state_lock:
-                if not self.active or self._is_fatal:
-                    return
-                self._cancel_error_timer()
-                self._in_outage = False
+            with self._event_lock:
+                with self._state_lock:
+                    if not self.active or self._is_fatal:
+                        return
+                    self._cancel_error_timer_locked()
+                    self._in_outage = False
+                    self.connected = True
+                    self._has_connected = True
                 self.emit_provider_ready(
                     ProviderEventDetails(message="gRPC sync connection established")
                 )
-                self.connected = True
-                self._has_connected = True
         elif message.type == "configuration_change":
             msg_dict = MessageToDict(message)
             data = msg_dict.get("data", {})
