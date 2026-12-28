@@ -1,3 +1,4 @@
+import json
 import threading
 import time
 import unittest
@@ -14,6 +15,7 @@ from openfeature.contrib.provider.flagd.resolvers.process.connector.grpc_watcher
 )
 from openfeature.contrib.provider.flagd.resolvers.process.flags import FlagStore
 from openfeature.event import ProviderEventDetails
+from openfeature.exception import ErrorCode
 from openfeature.schemas.protobuf.flagd.sync.v1.sync_pb2 import (
     GetMetadataResponse,
     SyncFlagsResponse,
@@ -197,3 +199,75 @@ class TestGrpcWatcher(unittest.TestCase):
         self.assertIn("metadata", kwargs)
         metadata = kwargs["metadata"]
         self.assertEqual(metadata, (("flagd-selector", "test-selector"),))
+
+    def test_channel_retry_policy_uses_four_max_attempts(self):
+        config = Config(host="localhost", port=8015, tls=False)
+        with patch("grpc.insecure_channel", return_value=Mock(spec=Channel)) as ch:
+            GrpcWatcher(
+                config=config,
+                flag_store=Mock(spec=FlagStore),
+                emit_provider_ready=Mock(),
+                emit_provider_error=Mock(),
+                emit_provider_stale=Mock(),
+            )
+        options = dict(ch.call_args.kwargs["options"])
+        service_config = json.loads(options["grpc.service_config"])
+        self.assertEqual(
+            service_config["methodConfig"][0]["retryPolicy"]["maxAttempts"], 4
+        )
+
+    def test_stream_error_emits_stale_and_transitions_to_error_after_grace_period(self):
+        self.grpc_watcher.connected = True
+        self.grpc_watcher.retry_grace_period = 0.05  # type: ignore[assignment]
+
+        should_stop = self.grpc_watcher._handle_rpc_error(FakeRpcError())
+        self.assertFalse(should_stop)
+        self.assertFalse(self.grpc_watcher.connected)
+        self.grpc_watcher.emit_provider_stale.assert_called_once()
+
+        # A subsequent stream error while already stale must not double-emit STALE or reset timer.
+        self.grpc_watcher._handle_rpc_error(FakeRpcError())
+        self.grpc_watcher.emit_provider_stale.assert_called_once()
+
+        time.sleep(0.12)
+        self.grpc_watcher.emit_provider_error.assert_called_once()
+        err_details = self.grpc_watcher.emit_provider_error.call_args.args[0]
+        self.assertEqual(err_details.error_code, ErrorCode.GENERAL)
+        self.grpc_watcher.shutdown()
+
+    def test_stream_error_recovery_cancels_error_timer_and_emits_ready(self):
+        self.grpc_watcher.connected = True
+        self.grpc_watcher.retry_grace_period = 0.1  # type: ignore[assignment]
+
+        self.grpc_watcher._handle_rpc_error(FakeRpcError())
+        self.grpc_watcher.emit_provider_stale.assert_called_once()
+        self.assertIsNotNone(self.grpc_watcher.timer)
+
+        self.grpc_watcher._handle_flag_response(
+            SyncFlagsResponse(flag_configuration='{"flag_key": "flag_value"}'),
+            self.mock_metadata,
+        )
+        self.assertTrue(self.grpc_watcher.connected)
+        self.assertTrue(self.provider_done)
+
+        time.sleep(0.15)
+        self.grpc_watcher.emit_provider_error.assert_not_called()
+        self.grpc_watcher.shutdown()
+
+    def test_shutdown_cancels_pending_error_timer(self):
+        self.grpc_watcher.connected = True
+        self.grpc_watcher.retry_grace_period = 0.05  # type: ignore[assignment]
+
+        self.grpc_watcher._handle_rpc_error(FakeRpcError())
+        self.grpc_watcher.shutdown()
+
+        time.sleep(0.1)
+        self.grpc_watcher.emit_provider_error.assert_not_called()
+
+    def test_stream_error_before_initial_connection_does_not_emit_stale(self):
+        self.assertFalse(self.grpc_watcher.connected)
+
+        self.grpc_watcher._handle_rpc_error(FakeRpcError())
+
+        self.grpc_watcher.emit_provider_stale.assert_not_called()
+        self.assertIsNone(self.grpc_watcher.timer)

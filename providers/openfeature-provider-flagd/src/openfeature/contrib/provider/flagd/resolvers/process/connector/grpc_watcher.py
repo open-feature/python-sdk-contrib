@@ -53,9 +53,11 @@ class GrpcWatcher(FlagStateConnector):
         self.emit_provider_error = emit_provider_error
         self.emit_provider_stale = emit_provider_stale
 
+        self.active = False
         self.connected = False
         self._is_fatal = False
         self._shutdown_event = threading.Event()
+        self._state_lock = threading.Lock()
         self.thread: threading.Thread | None = None
         self.timer: threading.Timer | None = None
 
@@ -79,7 +81,7 @@ class GrpcWatcher(FlagStateConnector):
                                     {"service": "flagd.evaluation.v2.Service"},
                                 ],
                                 "retryPolicy": {
-                                    "maxAttempts": 3,
+                                    "maxAttempts": 4,
                                     "initialBackoff": f"{max(config.retry_backoff_ms // 1000, 1)}s",
                                     "maxBackoff": f"{max(config.retry_backoff_max_ms // 1000, 1)}s",
                                     "backoffMultiplier": 2.0,
@@ -155,6 +157,30 @@ class GrpcWatcher(FlagStateConnector):
     def monitor(self) -> None:
         self.channel.subscribe(self._state_change_callback, try_to_connect=True)
 
+    def _cancel_error_timer(self) -> None:
+        with self._state_lock:
+            if self.timer and self.timer.is_alive():
+                logger.debug("gRPC error timer cancelled")
+                self.timer.cancel()
+            self.timer = None
+
+    def _enter_stale(self) -> None:
+        with self._state_lock:
+            if self._is_fatal or not self.active:
+                return
+            self.connected = False
+            if self.timer is not None and self.timer.is_alive():
+                return
+            self.timer = threading.Timer(self.retry_grace_period, self.emit_error)
+            logger.debug("gRPC error timer started")
+            self.timer.start()
+
+        self.emit_provider_stale(
+            ProviderEventDetails(
+                message="gRPC sync disconnected, reconnecting",
+            )
+        )
+
     def _state_change_callback(self, new_state: grpc.ChannelConnectivity) -> None:
         logger.debug(f"gRPC state change: {new_state}")
         if self._is_fatal:
@@ -171,25 +197,13 @@ class GrpcWatcher(FlagStateConnector):
                 )
                 self.thread.start()
 
-            if self.timer and self.timer.is_alive():
-                logger.debug("gRPC error timer expired")
-                self.timer.cancel()
-
         elif new_state == grpc.ChannelConnectivity.TRANSIENT_FAILURE:
             # this is the failed reconnect attempt so we are going into stale
-            self.emit_provider_stale(
-                ProviderEventDetails(
-                    message="gRPC sync disconnected, reconnecting",
-                )
-            )
-            # adding a timer, so we can emit the error event after time
-            self.timer = threading.Timer(self.retry_grace_period, self.emit_error)
-
-            logger.debug("gRPC error timer started")
-            self.timer.start()
-            self.connected = False
+            self._enter_stale()
 
     def emit_error(self) -> None:
+        if not self.active or self._is_fatal:
+            return
         logger.debug("gRPC error emitted")
         self.emit_provider_error(
             ProviderEventDetails(
@@ -201,6 +215,7 @@ class GrpcWatcher(FlagStateConnector):
     def shutdown(self) -> None:
         self.active = False
         self._shutdown_event.set()
+        self._cancel_error_timer()
         self.channel.close()
 
     def _create_request_args(self) -> dict:
@@ -254,6 +269,7 @@ class GrpcWatcher(FlagStateConnector):
         self.flag_store.update(json.loads(flag_str))
 
         if not self.connected:
+            self._cancel_error_timer()
             context_values = {}
             if flag_rsp.sync_context:
                 context_values = MessageToDict(flag_rsp.sync_context)
@@ -279,6 +295,7 @@ class GrpcWatcher(FlagStateConnector):
             logger.error(f"SyncFlags stream fatal error, {code=} {e.details()=}")
             self._is_fatal = True
             self.active = False
+            self._cancel_error_timer()
             self.emit_provider_error(
                 ProviderEventDetails(
                     message=f"Fatal gRPC status code: {code}",
@@ -286,8 +303,9 @@ class GrpcWatcher(FlagStateConnector):
                 )
             )
             return True
-        # non-fatal errors just reconnect; real loss surfaces as a STALE, and eventually, ERROR event
         logger.debug(f"SyncFlags stream error, reconnecting, {code=} {e.details()=}")
+        if self.active and self.connected:
+            self._enter_stale()
         return False
 
     def _wait_before_reconnect(self) -> None:

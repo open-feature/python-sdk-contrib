@@ -1,3 +1,5 @@
+import json
+import time
 import unittest
 from contextlib import suppress
 from unittest.mock import MagicMock, Mock, patch
@@ -12,6 +14,7 @@ from openfeature.contrib.provider.flagd.resolvers.grpc import (
     FLAGD_SELECTOR_HEADER,
     GrpcResolver,
 )
+from openfeature.exception import ErrorCode
 from openfeature.schemas.protobuf.flagd.evaluation.v2 import evaluation_pb2
 
 
@@ -179,6 +182,53 @@ class TestGrpcResolver(unittest.TestCase):
             self.grpc_resolver.listen()
 
         wait_before_reconnect.assert_called_once()
+
+    def test_channel_retry_policy_uses_four_max_attempts(self):
+        config = Config(host="localhost", port=8013, tls=False)
+        with patch("grpc.insecure_channel", return_value=Mock(spec=Channel)) as ch:
+            GrpcResolver(
+                config=config,
+                emit_provider_ready=Mock(),
+                emit_provider_error=Mock(),
+                emit_provider_stale=Mock(),
+                emit_provider_configuration_changed=Mock(),
+            )
+        options = dict(ch.call_args.kwargs["options"])
+        service_config = json.loads(options["grpc.service_config"])
+        self.assertEqual(
+            service_config["methodConfig"][0]["retryPolicy"]["maxAttempts"], 4
+        )
+
+    def test_stream_error_emits_stale_and_recovers_on_provider_ready(self):
+        self.grpc_resolver.connected = True
+        self.grpc_resolver.retry_grace_period = 0.1  # type: ignore[assignment]
+
+        should_stop = self.grpc_resolver._handle_rpc_error(FakeRpcError())
+        self.assertFalse(should_stop)
+        self.assertFalse(self.grpc_resolver.connected)
+        self.grpc_resolver.emit_provider_stale.assert_called_once()
+
+        self.grpc_resolver._handle_event_stream_message(
+            evaluation_pb2.EventStreamResponse(type="provider_ready")
+        )
+        self.assertTrue(self.grpc_resolver.connected)
+        self.grpc_resolver.emit_provider_ready.assert_called_once()
+
+        time.sleep(0.15)
+        self.grpc_resolver.emit_provider_error.assert_not_called()
+        self.grpc_resolver.shutdown()
+
+    def test_stream_error_emits_error_after_grace_period(self):
+        self.grpc_resolver.connected = True
+        self.grpc_resolver.retry_grace_period = 0.05  # type: ignore[assignment]
+
+        self.grpc_resolver._handle_rpc_error(FakeRpcError())
+        time.sleep(0.12)
+
+        self.grpc_resolver.emit_provider_error.assert_called_once()
+        err_details = self.grpc_resolver.emit_provider_error.call_args.args[0]
+        self.assertEqual(err_details.error_code, ErrorCode.GENERAL)
+        self.grpc_resolver.shutdown()
 
 
 if __name__ == "__main__":
