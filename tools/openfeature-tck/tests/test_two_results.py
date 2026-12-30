@@ -444,6 +444,50 @@ def test_a_suite_without_any_tck_config_gives_no_result(tmp_path: Path) -> None:
     assert "there is no 'tck_config' fixture" in result.stdout
 
 
+@pytest.mark.parametrize("workers", [(), ("-n", "2", "--dist", "loadfile")])
+def test_one_name_with_different_claims_gives_no_result(
+    tmp_path: Path, workers: tuple[str, ...]
+) -> None:
+    """One definition that claims one thing for one module, another for the next."""
+    module = _SUITE_MODULE.format(broken="none", claimed="", deviations="")
+    fixture_start = module.index("@pytest.fixture")
+    fixture_end = module.index("scenarios(*feature_paths())")
+    conftest = module[:fixture_end].replace(
+        '@pytest.fixture(scope="session")\ndef tck_config():',
+        '@pytest.fixture(scope="module")\ndef tck_config(request):\n'
+        '    object_claimed = request.module.__name__ == "test_second"',
+    )
+    conftest = conftest.replace(
+        "capabilities={},",
+        "capabilities={Capability.OBJECT} if object_claimed else set(),",
+    )
+    assert "request.module" in conftest and "if object_claimed" in conftest
+    (tmp_path / "conftest.py").write_text(conftest, encoding="utf-8")
+    for name in ("test_two.py", "test_second.py"):
+        (tmp_path / name).write_text(
+            module[:fixture_start] + module[fixture_end:], encoding="utf-8"
+        )
+    result = subprocess.run(  # noqa: S603
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            *workers,
+            str(tmp_path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 1, result.stdout
+    assert "configured with different claims" in result.stdout
+    assert "conformance:" not in result.stdout
+
+
 def test_an_extension_gated_by_an_unclaimed_capability_is_listed(
     tmp_path: Path,
 ) -> None:

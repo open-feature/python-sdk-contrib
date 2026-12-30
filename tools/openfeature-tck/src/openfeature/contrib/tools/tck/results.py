@@ -182,7 +182,16 @@ class ResultsPlugin:
             (where for value, where in self._definitions if value is config), ""
         )
         self._suites[node_id] = (config.name, definition)
-        self._claims.setdefault(config.name, _Claims.of(config))
+        self._claim(config.name, _Claims.of(config))
+
+    def _claim(self, name: str, claims: _Claims) -> None:
+        """Keep what a suite says about itself, which has to be one thing."""
+        if self._claims.setdefault(name, claims) != claims:
+            self._without_result(
+                f"the suite {name!r} was configured with different claims, so one "
+                f"configuration could fill the gaps of another. Give each a name "
+                f"of its own"
+            )
 
     def without_config(self, node_id: str, reason: str) -> None:
         """A scenario's ``tck_config`` could not be had."""
@@ -253,8 +262,9 @@ class ResultsPlugin:
         for node_id, (name, definition) in suites.items():
             self._suites[node_id] = (name, definition)
         for name, (claimed, control, deviations) in claims.items():
-            self._claims[name] = _Claims(
-                tuple(claimed), control, tuple(map(tuple, deviations))
+            self._claim(
+                name,
+                _Claims(tuple(claimed), control, tuple(map(tuple, deviations))),
             )
         for reason in no_result:
             self._without_result(reason)
