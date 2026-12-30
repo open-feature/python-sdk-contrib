@@ -49,11 +49,5 @@ def ofrep_base_url(tck_backend: RunningBackend) -> str:
 
 @pytest.fixture(scope="session")
 def ofrep_control(tck_backend: RunningBackend) -> BackendControl:
-    """The control API client, used exactly as the harness provides it.
-
-    Deliberately unwrapped, and do not add a wait here. This backend's
-    ``/start`` can return before the reseeded flags are served; waiting it out
-    here would make this suite's results incomparable with other adoptions of
-    the same backend. Repeat a red run before blaming the provider.
-    """
+    """The control API client, used exactly as the harness provides it."""
     return tck_backend.control

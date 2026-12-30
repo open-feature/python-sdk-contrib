@@ -29,15 +29,15 @@ This provider runs the [OpenFeature Provider Conformance Suite][tck] against a f
 serving OFREP, in `tests/tck`. The suite owns the container stack: `tests/tck/conftest.py` declares
 a Compose file and the port the provider connects to, and nothing else.
 
-**It is excluded from the default build, and a maintainer runs it by hand before merging a change to
-it.**
+**It is outside the default build.** CI runs it as a job of its own, `ofrep / tck`, which informs: a
+failure shows on the pull request and does not block the merge.
 
 ```
 poe test-tck        # needs Docker
-poe test            # everything else, which is what CI runs
+poe test            # everything else, the default build
 ```
 
-The exclusion lives in `pyproject.toml`: `--ignore=tests/tck` on the two tasks `build.yml` reaches,
+The exclusion lives in `pyproject.toml`: `--ignore=tests/tck` on the two tasks the build job reaches,
 with the reason in a comment above them. Why a conformance suite is not a required gate is
 [Appendix F, "Running the suite in CI"][appendix-f], and is not restated here.
 
@@ -55,11 +55,6 @@ capability is not claimed, and records one defect as a known deviation: `@disabl
 
 **The default build still collects the suite** — `poe test` and `poe test-cov` end in
 `pytest tests/tck --collect-only`, which imports every module and starts no container.
-
-**A red run may be the backend's.** flagd-testbed 3.x can return from `POST /start` before it serves
-the reseeded flags, and a stateless provider has no initialisation to hide that window behind, so a
-run can report `FLAG_NOT_FOUND` for flags the configuration defines. The suite deliberately does not
-wait it out; repeat a red run before blaming the provider.
 
 [tck]: ../../tools/openfeature-tck/README.md
 [appendix-f]: https://github.com/open-feature/spec/blob/main/specification/appendix-f-provider-conformance.md
