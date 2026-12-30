@@ -25,9 +25,10 @@ here.
 def compose_backend() -> ComposeBackend:
     """The stack under test, for the TCK's ``tck_backend`` fixture.
 
-    The Compose file is the same one the flagd adoption uses -- one definition
-    of the backend, copied per package -- so it also publishes flagd's two
-    resolver ports, which nothing here declares.
+    The Compose file is this package's own: the flagd adoption uses
+    flagd-testbed's, from the submodule. So moving the submodule pin does not
+    move the image here. It also publishes flagd's two resolver ports, which
+    nothing here declares.
 
     The path is absolute so that pytest run from the repository root works too;
     a relative one resolves against the working directory.
