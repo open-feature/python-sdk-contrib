@@ -705,6 +705,37 @@ def test_the_statuses_account_for_every_scenario(run: Run) -> None:
     assert set(counts) == {"PASSED", "SKIPPED", "FAILED"}, counts
 
 
+# An own outline whose cell holds a backslash, which pytest-bdd doubles in the
+# parameter it hands a row over in.
+_BACKSLASH_FEATURE = """\
+Feature: Backslashes
+
+  Scenario Outline: A cell with a backslash
+    Given a stable provider
+    And a String-flag with key "string-flag" and a default value "<default>"
+    When the flag was evaluated with details
+    Then the resolved details value should be "hi"
+
+    Examples:
+      | default |
+      | a\\u0000b |
+"""
+
+
+def test_a_cell_with_a_backslash_is_matched_to_its_row(tmp_path: Path) -> None:
+    directory = _write_suite(tmp_path / "suite", deviations=False)
+    extensions = directory / EXTENSIONS_DIRECTORY
+    extensions.mkdir()
+    (extensions / "backslash.feature").write_text(_BACKSLASH_FEATURE, encoding="utf-8")
+
+    result = _pytest(str(directory), report_dir=tmp_path / "reports")
+
+    assert result.returncode == 0, result.stdout
+    _, stream_path = _read_report(tmp_path / "reports", SUITE_FILE)
+    [case] = _read_stream(stream_path).named("A cell with a backslash")
+    assert case.row == (("default", "a\\u0000b"),)
+
+
 # -- which row of an outline -------------------------------------------------
 
 

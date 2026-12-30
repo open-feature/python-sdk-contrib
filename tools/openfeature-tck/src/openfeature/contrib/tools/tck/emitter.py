@@ -35,7 +35,7 @@ from pathlib import Path
 import pytest
 
 from .config import KnownDeviation, TckConfig
-from .extensions import uri_for
+from .extensions import CANONICAL_DIRECTORY, uri_for
 from .messages import (
     FeatureCatalog,
     ScenarioIdentity,
@@ -187,7 +187,11 @@ def _example_of(node: pytest.Item) -> tuple[tuple[str, str], ...]:
         return ()
     # Column order, as the feature file wrote it, because dicts preserve
     # insertion order and pytest-bdd builds this one from the header row.
-    return tuple((str(header), str(cell)) for header, cell in row.items())
+    # pytest-bdd doubles every backslash of a cell in the parameter, and the
+    # pickle it has to match holds the cell as written.
+    return tuple(
+        (str(header), str(cell).replace("\\\\", "\\")) for header, cell in row.items()
+    )
 
 
 class ReportEmitter:
@@ -365,6 +369,8 @@ class ReportEmitter:
                 continue  # an own test that was deselected
             catalog.load(identity)
             if catalog.pickle_for(identity) is None:
+                if not identity.uri.startswith(f"{CANONICAL_DIRECTORY}/"):
+                    continue  # an own test is no part of the result
                 return False, (
                     f"tck [{name}]: {identity.uri} scenario {identity.name!r}"
                     f"{_row(identity)} matched no Gherkin pickle, so no report is "
