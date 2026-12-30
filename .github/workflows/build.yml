@@ -86,6 +86,7 @@ jobs:
             tools/openfeature-tck:
               - 'tools/openfeature-tck/**'
               - 'uv.lock'
+              - 'codecov.yml'
 
   build:
     needs: changes
