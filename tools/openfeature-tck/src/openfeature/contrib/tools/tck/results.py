@@ -226,17 +226,20 @@ class ResultsPlugin:
             label = _unloadable_label(path, why)
             self._unloadable.setdefault(label, set()).add(_module(item.nodeid))
 
-    @pytest.hookimpl(tryfirst=True)
+    @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_runtest_makereport(
         self, item: pytest.Item, call: pytest.CallInfo[None]
-    ) -> None:
+    ) -> Generator[None, object, object]:
         """Note every attempt that raised, from what it raised.
 
         The reports are not enough: a retry plugin may never log the attempt it
         repeats, or log it as something else, and a hook may rewrite a report.
+        A wrapper, since a hook that returns a report of its own would keep a
+        plain implementation from being called at all.
         """
         if call.excinfo is not None and not _not_run(call.excinfo):
             self._failed_attempts.add(item.nodeid)
+        return (yield)
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         self._phases.setdefault(report.nodeid, []).append(

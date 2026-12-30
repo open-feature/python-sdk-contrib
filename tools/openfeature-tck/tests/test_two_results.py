@@ -764,6 +764,25 @@ def pytest_runtest_makereport(item, call):
     return report
 """
 
+# A report of the adopter's own, returned ahead of everyone else's. Registered
+# late, as a plugin or a conftest of a subfolder is, so that it is asked first.
+_REPLACED = """\
+import pytest
+
+
+class Replaces:
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_runtest_makereport(self, item, call):
+        report = pytest.TestReport.from_item_and_call(item, call)
+        if report.outcome == "failed":
+            report.outcome, report.longrepr = "passed", None
+        return report
+
+
+def pytest_sessionstart(session):
+    session.config.pluginmanager.register(Replaces())
+"""
+
 _RETRY_PLUGINS = ("rerunfailures", "pytest-retry", "flaky")
 
 
@@ -775,6 +794,7 @@ _RETRY_PLUGINS = ("rerunfailures", "pytest-retry", "flaky")
         ("flaky", "max_runs=2", ()),
         (None, None, ()),
         (None, None, ("-n", "2")),
+        (None, "replaced", ()),
     ],
     ids=[
         "rerunfailures",
@@ -782,6 +802,7 @@ _RETRY_PLUGINS = ("rerunfailures", "pytest-retry", "flaky")
         "flaky",
         "report-rewritten",
         "report-rewritten-in-a-worker",
+        "report-replaced",
     ],
 )
 def test_a_failure_a_plugin_takes_back_stays_a_failure(
@@ -797,7 +818,12 @@ def test_a_failure_a_plugin_takes_back_stays_a_failure(
     module = module.replace("lambda: Provider(", "lambda: FailsOnce(")
     module = module.replace("\n\n@pytest.fixture", _FAILS_ONCE + "\n\n@pytest.fixture")
     (tmp_path / "test_two.py").write_text(module, encoding="utf-8")
-    conftest = _REWRITTEN if options is None else _RETRIED.format(options=options)
+    if options is None:
+        conftest = _REWRITTEN
+    elif options == "replaced":
+        conftest = _REPLACED
+    else:
+        conftest = _RETRIED.format(options=options)
     (tmp_path / "conftest.py").write_text(conftest, encoding="utf-8")
     disabled = [
         argument
