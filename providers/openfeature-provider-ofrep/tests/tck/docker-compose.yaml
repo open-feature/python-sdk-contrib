@@ -6,7 +6,7 @@
 # launchpad writes into. None of that is needed to drive OFREP.
 services:
   backend:
-    image: ghcr.io/open-feature/flagd-testbed:v3.11.0
+    image: ghcr.io/open-feature/flagd-testbed:v3.13.0
     ports:
       - 8013   # flagd RPC evaluation (gRPC)
       - 8015   # flagd in-process sync (gRPC)
