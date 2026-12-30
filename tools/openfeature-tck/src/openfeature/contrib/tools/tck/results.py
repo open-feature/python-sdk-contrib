@@ -68,9 +68,6 @@ PLUGIN_NAME = "openfeature-tck-results"
 
 _WORKER_OUTPUT = "openfeature_tck_results"
 
-_BACKEND_FIXTURES = ("compose_backend", "tck_backend", "tck_config")
-"""The fixtures without which there is no run to have a result."""
-
 _UNPINNED_ENV = "OPENFEATURE_TCK_SPEC_UNPINNED"
 """What has the asset sync copy from the spec checkout whatever the pin says."""
 
@@ -183,6 +180,10 @@ class ResultsPlugin:
         self._suites[node_id] = (config.name, definition)
         self._claims.setdefault(config.name, _Claims.of(config))
 
+    def without_config(self, node_id: str, reason: str) -> None:
+        """A scenario's ``tck_config`` could not be had."""
+        self._without_result(reason)
+
     def gate_skipped(self, node_id: str, reason: str) -> None:
         self._gated[node_id] = reason
 
@@ -192,15 +193,7 @@ class ResultsPlugin:
         fixturedef: pytest.FixtureDef[typing.Any],
         request: pytest.FixtureRequest,
     ) -> Generator[None, object, object]:
-        try:
-            value = yield
-        except BaseException as error:  # a skip too: the backend never started
-            if fixturedef.argname in _BACKEND_FIXTURES:
-                self._without_result(
-                    f"the {fixturedef.argname} fixture gave nothing: "
-                    f"{' '.join(str(error).split())[:300]}"
-                )
-            raise
+        value = yield
         if fixturedef.argname == "tck_config":
             where = _definition(self._config.rootpath, fixturedef, request)
             self._definitions.append((value, where))

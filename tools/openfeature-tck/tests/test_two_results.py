@@ -373,6 +373,61 @@ def test_a_file_without_scenarios_fails_the_own_tests(tmp_path: Path) -> None:
     assert "own tests: FAILED" in run.output
 
 
+@pytest.mark.parametrize(
+    ("parameters", "conftest", "why"),
+    [
+        (
+            "stack",
+            "import pytest\n\n\n@pytest.fixture(scope='session')\n"
+            "def stack():\n    pytest.skip('no Docker here')\n",
+            "no Docker here",
+        ),
+        (
+            "stack",
+            "import pytest\n\n\n@pytest.fixture(scope='session')\n"
+            "def stack():\n    raise RuntimeError('port taken')\n",
+            "port taken",
+        ),
+        ("tck_backend", "", "there is no 'compose_backend' fixture"),
+        ("no_such_fixture", "", "there is no 'no_such_fixture' fixture"),
+    ],
+    ids=["dependency-skips", "dependency-fails", "no-compose-backend", "missing"],
+)
+def test_a_tck_config_that_cannot_be_had_gives_no_result(
+    tmp_path: Path, parameters: str, conftest: str, why: str
+) -> None:
+    module = _SUITE_MODULE.format(broken="none", claimed="", deviations="")
+    module = module.replace("def tck_config():", f"def tck_config({parameters}):")
+    (tmp_path / "test_two.py").write_text(module, encoding="utf-8")
+    (tmp_path / "conftest.py").write_text(conftest, encoding="utf-8")
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 1, result.stdout
+    assert "tck: NO RESULT" in result.stdout
+    assert why in result.stdout
+    assert "conformance:" not in result.stdout
+
+
+def test_a_suite_without_any_tck_config_gives_no_result(tmp_path: Path) -> None:
+    module = _SUITE_MODULE.format(broken="none", claimed="", deviations="")
+    module = module.replace("def tck_config():", "def something_else():")
+    (tmp_path / "test_two.py").write_text(module, encoding="utf-8")
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 1, result.stdout
+    assert "there is no 'tck_config' fixture" in result.stdout
+
+
 def test_an_extension_gated_by_an_unclaimed_capability_is_listed(
     tmp_path: Path,
 ) -> None:

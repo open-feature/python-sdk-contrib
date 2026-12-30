@@ -290,13 +290,30 @@ def tck_state(tck_config: TckConfig) -> typing.Iterator[TckState]:
 
 @pytest.fixture(autouse=True)
 def _tck_suite_binding(request: pytest.FixtureRequest) -> None:
-    """Note which suite this scenario's module belongs to, before any gate."""
-    if _suite_feature(request.node) is None:
+    """Note which suite this scenario's module belongs to, before any gate.
+
+    A ``tck_config`` that cannot be had -- it, or anything it depends on, being
+    missing, failing or skipping -- leaves the run without a result.
+    """
+    feature = _suite_feature(request.node)
+    if feature is None:
         return
     try:
         config: TckConfig = request.getfixturevalue("tck_config")
-    except pytest.FixtureLookupError:
+    except pytest.FixtureLookupError as missing:
+        # An extensions folder of some other suite has no tck_config to miss.
+        if missing.argname == "tck_config" and not is_canonical(feature):
+            return
+        _results(request).without_config(
+            request.node.nodeid, f"there is no {missing.argname!r} fixture"
+        )
         return
+    except BaseException as error:  # a skip too: the run never got going
+        _results(request).without_config(
+            request.node.nodeid,
+            f"tck_config could not be set up: {' '.join(str(error).split())[:300]}",
+        )
+        raise
     _results(request).bind(request.node.nodeid, config)
 
 
