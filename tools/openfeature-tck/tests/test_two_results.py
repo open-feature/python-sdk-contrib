@@ -505,6 +505,32 @@ def test_no_stale_deviation_is_named_without_a_result(tmp_path: Path) -> None:
     assert "Remove the entry" not in broken.output
 
 
+_STOPS = """\
+def pytest_runtest_call(item):
+    if "unknown_flag" in item.name:
+        raise {what}
+"""
+
+
+@pytest.mark.parametrize(
+    ("what", "arguments", "expected"),
+    [
+        ("KeyboardInterrupt", (), "the run was interrupted"),
+        ('AssertionError("x")', ("-n", "2", "-x"), "conformance: FAILED"),
+    ],
+    ids=["interrupted", "stopped-at-the-first-failure-with-xdist"],
+)
+def test_a_run_cut_short_prints_its_section(
+    tmp_path: Path, what: str, arguments: tuple[str, ...], expected: str
+) -> None:
+    run = _run(tmp_path, *arguments, conftest=_STOPS.format(what=what))
+
+    assert run.code == 2, run.output
+    assert "OpenFeature TCK" in run.output
+    assert expected in run.output
+    assert "conformance: PASSED" not in run.output
+
+
 def test_an_extension_gated_by_an_unclaimed_capability_is_listed(
     tmp_path: Path,
 ) -> None:

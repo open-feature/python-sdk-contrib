@@ -85,11 +85,12 @@ skips read otherwise."""
 _CHECKABLE_EXITS = (
     pytest.ExitCode.OK,
     pytest.ExitCode.TESTS_FAILED,
+    pytest.ExitCode.INTERRUPTED,
     pytest.ExitCode.NO_TESTS_COLLECTED,
 )
-"""The outcomes of a session that got as far as running tests.
+"""The outcomes of a session that got as far as collecting tests.
 
-An interrupted or misconfigured one has no result and is already red.
+A misconfigured or crashed one prints nothing and is already red.
 """
 
 _PASSING_EXITS = (pytest.ExitCode.OK, pytest.ExitCode.NO_TESTS_COLLECTED)
@@ -315,6 +316,11 @@ class ResultsPlugin:
             if not self._report_unpicked():
                 session.exitstatus = pytest.ExitCode.TESTS_FAILED
             return
+        if (
+            session.exitstatus == pytest.ExitCode.INTERRUPTED
+            and not _stopped_at_maxfail(session)
+        ):
+            self._without_result("the run was interrupted before it finished")
         passed = self._report_results()
         passed = self._report_unpicked() and passed
         if not passed and session.exitstatus in _PASSING_EXITS:
@@ -547,6 +553,13 @@ def _worst(one: Outcome, other: Outcome | None) -> Outcome:
 
 def _unloadable_label(path: Path, why: str) -> str:
     return f"{uri_for(path)} {why}"
+
+
+def _stopped_at_maxfail(session: pytest.Session) -> bool:
+    """Whether ``-x`` or ``--maxfail`` stopped the run, which pytest-xdist
+    reports as an interruption. Its scenarios are judged like any other's."""
+    maxfail = session.config.getoption("maxfail", 0)
+    return bool(maxfail) and session.testsfailed >= maxfail
 
 
 def _not_run(excinfo: pytest.ExceptionInfo[BaseException]) -> bool:
