@@ -240,15 +240,15 @@ submodule pin.
 `config.feature` is not part of that run: it needs no backend, and `tests/test_config_feature.py`
 runs it in the default build.
 
-**It is excluded from the default build, and a maintainer runs it by hand before merging a change to
-it.**
+**It is outside the default build.** CI runs it as a job of its own, `flagd / tck`, which informs: a
+failure shows on the pull request and does not block the merge.
 
 ```
 poe test-tck        # both resolvers, needs Docker
-poe test            # everything else, which is what CI runs
+poe test            # everything else, the default build
 ```
 
-The exclusion lives in `pyproject.toml`: `--ignore=tests/tck` on the two tasks `build.yml` reaches,
+The exclusion lives in `pyproject.toml`: `--ignore=tests/tck` on the two tasks the build job reaches,
 with the reason in a comment above them. Why a conformance suite is not a required gate is
 [Appendix F, "Running the suite in CI"][appendix-f], and is not restated here.
 

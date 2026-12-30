@@ -127,8 +127,8 @@ openfeature-tck = { workspace = true }
 strict = true
 
 [tool.poe.tasks]
-# `tests/tck` is excluded from the default build on purpose, and a maintainer
-# runs `poe test-tck` by hand before merging a change to it. Why a conformance
+# `tests/tck` is outside the default build on purpose: CI runs it as a job of its
+# own, `flagd / tck`, which informs and does not block. Why a conformance
 # suite is not a required gate is Appendix F, "Running the suite in CI" --
 # linked from tools/openfeature-tck/README.md -- and is deliberately not
 # restated here.
