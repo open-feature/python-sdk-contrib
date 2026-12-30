@@ -151,13 +151,13 @@ class ResultsPlugin:
 
     def __init__(self, config: pytest.Config) -> None:
         self._config = config
-        self._items: list[tuple[pytest.Item, bool, ScenarioKey]] = []
-        """Every scenario collected, whatever happens to it afterwards, and
-        whether it is canonical.
+        self._items: list[tuple[pytest.Item, bool, ScenarioKey, str]] = []
+        """Every scenario collected, whatever happens to it afterwards, whether
+        it is canonical, and where the ``tck_config`` it would get is defined.
 
         Items rather than node ids, which pytest-xdist may still rename.
         """
-        self._from_workers: dict[str, tuple[bool, ScenarioKey]] = {}
+        self._from_workers: dict[str, tuple[bool, ScenarioKey, str]] = {}
         self._phases: dict[str, list[Phase]] = {}
         self._failed_attempts: set[str] = set()
         """Nodes of which some attempt raised, reported or not."""
@@ -220,7 +220,8 @@ class ResultsPlugin:
         described = _scenario_of(item)
         if described is None:
             return
-        self._items.append((item, *described))
+        source = _config_source(self._config.rootpath, item)
+        self._items.append((item, *described, source))
         for path, why in unloadable_extensions(item.path).items():
             label = _unloadable_label(path, why)
             self._unloadable.setdefault(label, set()).add(_module(item.nodeid))
@@ -260,10 +261,11 @@ class ResultsPlugin:
         for label, asked_by in unloadable.items():
             self._unloadable.setdefault(label, set()).update(asked_by)
         self._failed_attempts.update(failed)
-        for node_id, (canonical, (uri, name, row)) in collected.items():
+        for node_id, (canonical, (uri, name, row), source) in collected.items():
             self._from_workers[node_id] = (
                 canonical,
                 (uri, name, tuple(map(tuple, row))),
+                source,
             )
         self._gated.update(gated)
         for node_id, (name, definition) in suites.items():
@@ -339,10 +341,11 @@ class ResultsPlugin:
 
     # -- judging --------------------------------------------------------------
 
-    def _collected(self) -> dict[str, tuple[bool, ScenarioKey]]:
+    def _collected(self) -> dict[str, tuple[bool, ScenarioKey, str]]:
         """The scenarios of this session, by the node id they end up with."""
         return self._from_workers | {
-            item.nodeid: (canonical, key) for item, canonical, key in self._items
+            item.nodeid: (canonical, key, source)
+            for item, canonical, key, source in self._items
         }
 
     def _without_result(self, reason: str) -> None:
@@ -352,24 +355,55 @@ class ResultsPlugin:
     def _by_suite(self) -> dict[str, list[tuple[str, bool, ScenarioKey]]]:
         """The scenarios of each suite; see the module's definition of one."""
         collected = self._collected()
+        suite_of = self._suite_of(collected)
+        # A module of the adopter's own scenarios alone counts too, so that
+        # skipping or deselecting all of it does not drop it without a word.
+        suites: dict[str, list[tuple[str, bool, ScenarioKey]]] = {
+            suite_of(node_id): []
+            for node_id, (canonical, _, source) in collected.items()
+            if canonical or source
+        }
+        for name, _ in self._suites.values():
+            suites.setdefault(name, [])
+        for node_id, (canonical, key, _) in collected.items():
+            if suite_of(node_id) in suites:
+                suites[suite_of(node_id)].append((node_id, canonical, key))
+        return suites
+
+    def _suite_of(
+        self, collected: dict[str, tuple[bool, ScenarioKey, str]]
+    ) -> typing.Callable[[str], str]:
+        """Which suite a node belongs to.
+
+        Its binding says, or that of another scenario of its module. A module of
+        own scenarios alone that never got as far as a binding goes with the
+        suite of the same ``tck_config`` definition; failing that it is, like
+        any other module, a suite of its own.
+        """
         names = {_module(node_id): name for node_id, (name, _) in self._suites.items()}
+        with_canonical = {
+            _module(node_id)
+            for node_id, (canonical, _, _) in collected.items()
+            if canonical
+        }
+        by_source: dict[str, set[str]] = {}
+        for node_id, (canonical, _, source) in collected.items():
+            module = _module(node_id)
+            if source and (canonical or module in names):
+                by_source.setdefault(source, set()).add(names.get(module, module))
 
         def suite_of(node_id: str) -> str:
             if node_id in self._suites:
                 return self._suites[node_id][0]
-            return names.get(_module(node_id), _module(node_id))
+            module = _module(node_id)
+            if module in names:
+                return names[module]
+            found = by_source.get(collected[node_id][2], set())
+            if module not in with_canonical and len(found) == 1:
+                return next(iter(found))
+            return module
 
-        suites: dict[str, list[tuple[str, bool, ScenarioKey]]] = {
-            suite_of(node_id): []
-            for node_id, (canonical, _) in collected.items()
-            if canonical
-        }
-        for name, _ in self._suites.values():
-            suites.setdefault(name, [])
-        for node_id, (canonical, key) in collected.items():
-            if suite_of(node_id) in suites:
-                suites[suite_of(node_id)].append((node_id, canonical, key))
-        return suites
+        return suite_of
 
     def _report_results(self) -> bool:
         """Judge every suite, write the report, and say whether all passed."""
@@ -610,6 +644,16 @@ def _not_run(excinfo: pytest.ExceptionInfo[BaseException]) -> bool:
     ).startswith("[NOTRUN]")
 
 
+def _config_source(root: Path, item: pytest.Item) -> str:
+    """Where the ``tck_config`` a scenario would get is defined; empty for none.
+
+    Looked up at collection, since a scenario that is skipped or deselected never
+    asks for it. pytest has no public call for this.
+    """
+    found = item.session._fixturemanager.getfixturedefs("tck_config", item)
+    return _source_line(root, found[-1]) if found else ""
+
+
 def _definition(
     root: Path,
     fixturedef: pytest.FixtureDef[typing.Any],
@@ -621,14 +665,7 @@ def _definition(
     definition. A closure or a parametrised fixture makes a different
     configuration from the same line, so those say which one they are.
     """
-    function = inspect.unwrap(fixturedef.func)
-    code = getattr(function, "__func__", function).__code__
-    path = Path(code.co_filename)
-    if path.is_relative_to(root):
-        path = path.relative_to(root)
-    where = f"{path.as_posix()}:{code.co_firstlineno}"
-    if code.co_freevars:
-        where += f" for {fixturedef.baseid or '.'}"
+    where = _source_line(root, fixturedef)
     if fixturedef.params is not None:
         where += f" [{request.param_index}]"  # type: ignore[attr-defined]
     return where
@@ -651,3 +688,16 @@ def _scenario_of(item: pytest.Item) -> tuple[bool, ScenarioKey] | None:
 
 def _module(node_id: str) -> str:
     return node_id.partition("::")[0]
+
+
+def _source_line(root: Path, fixturedef: pytest.FixtureDef[typing.Any]) -> str:
+    """The line a fixture's function is defined on, and for a closure which one."""
+    function = inspect.unwrap(fixturedef.func)
+    code = getattr(function, "__func__", function).__code__
+    path = Path(code.co_filename)
+    if path.is_relative_to(root):
+        path = path.relative_to(root)
+    where = f"{path.as_posix()}:{code.co_firstlineno}"
+    if code.co_freevars:
+        where += f" for {fixturedef.baseid or '.'}"
+    return where

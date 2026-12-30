@@ -598,6 +598,69 @@ def test_of_two_scenarios_with_one_name_only_the_last_runs(tmp_path: Path) -> No
     assert "22 passed" in run.output
 
 
+@pytest.mark.parametrize(
+    ("conftest", "arguments", "own", "code"),
+    [
+        ("", (), "PASSED", 0),
+        (
+            _SKIPS_MINE.format(mark='pytest.mark.skip(reason="later")'),
+            (),
+            "FAILED",
+            1,
+        ),
+        ("", ("-k", "not rule_of_mine"), "FAILED", 1),
+        ("", ("-k", "not rule_of_mine", "-n", "2"), "FAILED", 1),
+    ],
+    ids=["run", "skipped", "deselected", "deselected-with-xdist"],
+)
+def test_a_module_of_own_scenarios_alone_belongs_to_its_suite(
+    tmp_path: Path,
+    conftest: str,
+    arguments: tuple[str, ...],
+    own: str,
+    code: int,
+) -> None:
+    """It shares the ``tck_config`` in the conftest, and has no canonical one."""
+    module = _SUITE_MODULE.format(broken="none", claimed="", deviations="")
+    end = module.index("scenarios(*feature_paths())")
+    (tmp_path / "conftest.py").write_text(
+        f"{module[:end]}\n{conftest}", encoding="utf-8"
+    )
+    (tmp_path / "test_two.py").write_text(
+        "from pytest_bdd import scenarios\n\n"
+        "from openfeature.contrib.tools.tck import feature_paths\n\n"
+        "scenarios(*feature_paths())\n",
+        encoding="utf-8",
+    )
+    mine = tmp_path / "mine"
+    (mine / "extensions").mkdir(parents=True)
+    (mine / "extensions" / "mine.feature").write_text(_OWN, encoding="utf-8")
+    (mine / "test_mine.py").write_text(
+        'from pytest_bdd import scenarios\n\nscenarios("extensions/mine.feature")\n',
+        encoding="utf-8",
+    )
+    result = subprocess.run(  # noqa: S603
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            str(tmp_path),
+            *arguments,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == code, result.stdout
+    assert f"own tests: {own}" in result.stdout
+    assert result.stdout.count("tck [") == 1
+    assert "conformance: PASSED" in result.stdout
+
+
 def test_an_extension_gated_by_an_unclaimed_capability_is_listed(
     tmp_path: Path,
 ) -> None:
