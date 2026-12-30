@@ -272,7 +272,7 @@ def _tck_suite_binding(request: pytest.FixtureRequest) -> None:
         config: TckConfig = request.getfixturevalue("tck_config")
     except pytest.FixtureLookupError:
         return
-    _completeness(request).bind(request.node.nodeid, config.name)
+    _completeness(request).bind(request.node.nodeid, config)
 
 
 def _completeness(request: pytest.FixtureRequest) -> CompletenessCheck:

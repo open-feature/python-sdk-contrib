@@ -165,6 +165,97 @@ scenarios(*(str(path) for path in files[{part}]))
     run = _run(tmp_path, conftest=shared, module=part.format(part="0::2"))
 
     assert "did not run" not in run.output, run.output
+    assert "different tck_config fixtures" not in run.output, run.output
+
+
+def _two_suites(tmp_path: Path, *arguments: str) -> Run:
+    """Two adoptions calling themselves the same; one leaves a scenario out."""
+    (tmp_path / "test_second.py").write_text(_SUITE_MODULE, encoding="utf-8")
+    conftest = f"""\
+import pytest
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        if item.nodeid.endswith("test_second.py::{_ONE}"):
+            item.add_marker(pytest.mark.skip(reason="not today"))
+"""
+    return _run(tmp_path, *arguments, conftest=conftest)
+
+
+def test_two_configurations_cannot_share_a_name(tmp_path: Path) -> None:
+    """Grouped by name, one suite's run would cover for the other's skip."""
+    run = _two_suites(tmp_path)
+
+    assert run.code == 1, run.output
+    assert "tck [partial]: 2 different tck_config fixtures" in run.output
+    assert "test_partial.py:" in run.output
+    assert "test_second.py:" in run.output
+
+
+def test_a_partial_run_does_not_excuse_a_shared_name(tmp_path: Path) -> None:
+    module = _SUITE_MODULE
+    (tmp_path / "test_second.py").write_text(module, encoding="utf-8")
+    run = _run(tmp_path, "-k", _ONE, partial=True)
+
+    assert run.code == 1, run.output
+    assert "different tck_config fixtures" in run.output
+
+
+def test_two_fixtures_from_one_factory_are_two_definitions(tmp_path: Path) -> None:
+    """One source line, two configurations: the module tells them apart."""
+    factory = """\
+import pytest
+
+from openfeature.contrib.tools.tck import Capability, InProcessControl, TckConfig
+
+
+def make(capabilities):
+    @pytest.fixture(scope="session")
+    def tck_config():
+        control = InProcessControl()
+        return TckConfig(
+            name="partial",
+            control=control,
+            new_provider=control.new_provider,
+            capabilities=capabilities,
+        )
+
+    return tck_config
+"""
+    (tmp_path / "factory.py").write_text(factory, encoding="utf-8")
+    module = """\
+from factory import make
+from pytest_bdd import scenarios
+
+from openfeature.contrib.tools.tck import Capability, feature_paths
+
+tck_config = make({Capability.EVENTS})
+scenarios(*feature_paths())
+"""
+    (tmp_path / "test_second.py").write_text(module, encoding="utf-8")
+    run = _run(tmp_path, module=module)
+
+    assert "different tck_config fixtures" in run.output, run.output
+
+
+def test_one_fixture_imported_into_two_modules_is_one_suite(tmp_path: Path) -> None:
+    """Sharing by import is sharing, though pytest makes two fixtures of it."""
+    definition, _scenarios_call = _SUITE_MODULE.split("scenarios(*feature_paths())")
+    (tmp_path / "shared_config.py").write_text(definition, encoding="utf-8")
+    module = """\
+from pytest_bdd import scenarios
+from shared_config import tck_config  # noqa: F401
+
+from openfeature.contrib.tools.tck import feature_paths
+
+scenarios(*feature_paths())
+"""
+    (tmp_path / "test_second.py").write_text(module, encoding="utf-8")
+    run = _run(tmp_path, module=module)
+
+    assert "different tck_config fixtures" not in run.output, run.output
+    assert "did not run" not in run.output, run.output
 
 
 def test_a_check_that_cannot_be_made_fails_the_run(tmp_path: Path) -> None:

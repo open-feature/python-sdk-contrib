@@ -133,6 +133,9 @@ class TckConfig:
     the TCK registers providers under so two suites in the same session do not
     observe each other's providers.
 
+    One per configuration: two ``tck_config`` fixtures using the same name fail
+    the run.
+
     Use something that reads well in a failure message: ``"flagd-rpc"``,
     ``"in-memory"``.
     """

@@ -11,14 +11,19 @@ is not reported a second time.
 looked at once it collected a canonical scenario, or ran an extension one against
 a ``tck_config``.
 
+**One name, one ``tck_config``.** Modules may share a definition, and are then one
+suite. Two definitions giving the same name would be read as one too, each
+filling the other's gaps, so that fails the run.
+
 Under pytest-xdist each worker runs a share of the scenarios, so the workers hand
 what they saw to the controller and it does the check.
 """
 
 from __future__ import annotations
 
+import inspect
 import typing
-from collections.abc import Iterable
+from collections.abc import Generator, Iterable
 from pathlib import Path
 
 import pytest
@@ -31,6 +36,7 @@ from .canonical import (
     missing_canonical,
     partial_run_allowed,
 )
+from .config import TckConfig
 from .extensions import is_canonical, uri_for
 
 __all__ = ["PLUGIN_NAME", "CompletenessCheck"]
@@ -62,15 +68,32 @@ class CompletenessCheck:
         self._collected: dict[str, ScenarioKey] = {}
         self._gate_skipped: set[str] = set()
         self._ran: set[str] = set()
-        self._suite_names: dict[str, str] = {}
-        """Module to ``TckConfig.name``, for the modules that resolved one."""
+        self._suites: dict[str, tuple[str, str]] = {}
+        """Node to its ``TckConfig.name`` and to where its ``tck_config`` is defined."""
+        self._definitions: list[tuple[object, str]] = []
+        """Each ``tck_config`` value set up in this process, and its definition."""
         self._report: list[str] = []
 
-    def bind(self, node_id: str, suite_name: str) -> None:
-        self._suite_names[_module(node_id)] = suite_name
+    def bind(self, node_id: str, config: TckConfig) -> None:
+        definition = next(
+            (where for value, where in self._definitions if value is config), ""
+        )
+        self._suites[node_id] = (config.name, definition)
 
     def gate_skipped(self, node_id: str) -> None:
         self._gate_skipped.add(node_id)
+
+    @pytest.hookimpl(wrapper=True)
+    def pytest_fixture_setup(
+        self,
+        fixturedef: pytest.FixtureDef[typing.Any],
+        request: pytest.FixtureRequest,
+    ) -> Generator[None, object, object]:
+        value = yield
+        if fixturedef.argname == "tck_config":
+            where = _definition(self._config.rootpath, fixturedef, request)
+            self._definitions.append((value, where))
+        return value
 
     def pytest_collection_modifyitems(self, items: list[pytest.Item]) -> None:
         for item in items:
@@ -96,11 +119,12 @@ class CompletenessCheck:
         seen = getattr(node, "workeroutput", {}).get(_WORKER_OUTPUT)
         if seen is None:
             return
-        collected, ran, suite_names = seen
+        collected, ran, suites = seen
         for node_id, (uri, name, row) in collected.items():
             self._collected[node_id] = (uri, name, tuple(map(tuple, row)))
         self._ran.update(ran)
-        self._suite_names.update(suite_names)
+        for node_id, (name, definition) in suites.items():
+            self._suites[node_id] = (name, definition)
 
     def pytest_sessionfinish(self, session: pytest.Session) -> None:
         worker_output = getattr(session.config, "workeroutput", None)
@@ -108,7 +132,7 @@ class CompletenessCheck:
             worker_output[_WORKER_OUTPUT] = (
                 self._collected,
                 list(self._ran),
-                self._suite_names,
+                self._suites,
             )
             return
         if session.exitstatus not in _CHECKABLE_EXITS or any(
@@ -117,10 +141,14 @@ class CompletenessCheck:
         ):
             return
 
+        shared = list(self._shared_names())
         problems = list(self._problems())
+        self._report = [line for problem in shared + problems for line in problem]
+        if shared:
+            # A mistake in the suite's wiring rather than a partial run.
+            session.exitstatus = pytest.ExitCode.TESTS_FAILED
         if not problems:
             return
-        self._report = [line for problem in problems for line in problem]
         if partial_run_allowed():
             self._report.append(
                 f"{PARTIAL_ENV} is set, so the run is not failed for it"
@@ -141,16 +169,33 @@ class CompletenessCheck:
         for line in self._report:
             terminalreporter.write_line(line)
 
+    def _shared_names(self) -> Iterable[list[str]]:
+        """Suite names that more than one ``tck_config`` definition gave."""
+        definitions: dict[str, set[str]] = {}
+        for name, definition in self._suites.values():
+            definitions.setdefault(name, set()).add(definition)
+        for name, found in sorted(definitions.items()):
+            if len(found) > 1:
+                yield [
+                    f"tck [{name}]: {len(found)} different tck_config fixtures give "
+                    f"their suite this name, so one could fill the gaps of another. "
+                    f"Give each configuration a name of its own:"
+                ] + [f"  - {definition}" for definition in sorted(found)]
+
     def _problems(self) -> Iterable[list[str]]:
         """What is wrong with each suite of the session, as lines to print."""
-        executed: dict[str, set[ScenarioKey]] = {}
-        modules = {_module(node_id) for node_id in self._collected}
-        for module in modules | set(self._suite_names):
-            executed.setdefault(self._suite_names.get(module, module), set())
+        names = {_module(node_id): name for node_id, (name, _) in self._suites.items()}
+
+        def suite_of(node_id: str) -> str:
+            if node_id in self._suites:
+                return self._suites[node_id][0]
+            return names.get(_module(node_id), _module(node_id))
+
+        executed: dict[str, set[ScenarioKey]] = {
+            suite_of(node_id): set() for node_id in [*self._collected, *self._suites]
+        }
         for node_id in self._ran & set(self._collected):
-            module = _module(node_id)
-            suite = self._suite_names.get(module, module)
-            executed[suite].add(self._collected[node_id])
+            executed[suite_of(node_id)].add(self._collected[node_id])
         if not executed:
             return
 
@@ -178,6 +223,30 @@ class CompletenessCheck:
             if len(missing) > _MAX_MISSING:
                 lines.append(f"  ... and {len(missing) - _MAX_MISSING} more")
             yield lines
+
+
+def _definition(
+    root: Path,
+    fixturedef: pytest.FixtureDef[typing.Any],
+    request: pytest.FixtureRequest,
+) -> str:
+    """Where a ``tck_config`` is defined, the same in every worker process.
+
+    By its source line, so that one fixture imported into several modules is one
+    definition. A closure or a parametrised fixture makes a different
+    configuration from the same line, so those say which one they are.
+    """
+    function = inspect.unwrap(fixturedef.func)
+    code = getattr(function, "__func__", function).__code__
+    path = Path(code.co_filename)
+    if path.is_relative_to(root):
+        path = path.relative_to(root)
+    where = f"{path.as_posix()}:{code.co_firstlineno}"
+    if code.co_freevars:
+        where += f" for {fixturedef.baseid or '.'}"
+    if fixturedef.params is not None:
+        where += f" [{request.param_index}]"  # type: ignore[attr-defined]
+    return where
 
 
 def _cannot_check(why: str) -> str:
