@@ -162,14 +162,16 @@ def the_provider_is_shut_down(tck_state: TckState) -> None:
 def the_provider_is_initialized_again(tck_state: TckState) -> None:
     """Call the provider's own ``initialize`` after it was shut down.
 
-    With an empty context, as the SDK would with none set. Direct for the same
-    reason as the shutdown step: re-registering through the SDK would create a
-    new registration around the same instance, and what is under test is that
-    the instance itself reverts to an initialisable state.
+    With the scenario's evaluation context, or an empty one if it supplies none,
+    as the SDK would with none set. Direct for the same reason as the shutdown
+    step: re-registering through the SDK would create a new registration around
+    the same instance, and what is under test is that the instance itself
+    reverts to an initialisable state.
     """
     provider = tck_state.require_provider()
+    context = tck_state.evaluation_context or EvaluationContext()
     _record_lifecycle_call(
-        tck_state, "initialize", lambda: provider.initialize(EvaluationContext())
+        tck_state, "initialize", lambda: provider.initialize(context)
     )
 
 

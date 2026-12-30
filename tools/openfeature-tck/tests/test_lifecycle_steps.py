@@ -176,6 +176,22 @@ def test_initialize_again_passes_an_empty_context(
     assert seen[0].targeting_key is None
 
 
+def test_initialize_again_passes_the_scenarios_context(
+    state: TckState, provider: RecordingProvider
+) -> None:
+    seen: list[EvaluationContext] = []
+    original = provider.initialize
+
+    def spy(evaluation_context: EvaluationContext) -> None:
+        seen.append(evaluation_context)
+        original(evaluation_context)
+
+    provider.initialize = spy  # type: ignore[method-assign]
+    state.evaluation_context = EvaluationContext(targeting_key="someone")
+    the_provider_is_initialized_again(state)
+    assert [context.targeting_key for context in seen] == ["someone"]
+
+
 # -- a raise is recorded, and surfaces through the one step ------------------
 
 
