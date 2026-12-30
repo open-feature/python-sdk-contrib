@@ -41,28 +41,25 @@ The exclusion lives in `pyproject.toml`: `--ignore=tests/tck` on the two tasks `
 with the reason in a comment above them. Why a conformance suite is not a required gate is
 [Appendix F, "Running the suite in CI"][appendix-f], and is not restated here.
 
-Two things that are this provider's rather than the policy's:
+The current result, against the image `tests/tck/docker-compose.yaml` names:
 
-- **A full run is 48 passed, 16 skipped, 1 xfailed.** The `xfail` is the one genuine provider gap,
-  marked strict in `tests/tck/conftest.py` rather than hidden. That file and `tests/tck/test_ofrep.py`
-  account for the `xfail` and the skips, so a reviewer running the suite can tell a new failure from a
-  known one.
-- **The default build still collects the suite** — `poe test` and `poe test-cov` end in
-  `pytest tests/tck --collect-only`, which imports every module and starts no container. An excluded
-  suite that has quietly stopped importing against the harness is worse than one that runs and
-  fails, and `mypy` here is configured over `src` alone, so nothing else would notice.
+```
+tck [ofrep]
+  conformance: PASSED
+  own tests: none
+```
 
-**This suite races a known backend defect, and deliberately does not compensate for it.**
-flagd-testbed's `POST /start` returns before it serves the reseeded flag set, which the control API
-forbids, and a stateless provider has no initialisation to hide that window behind — so a run can
-report `FLAG_NOT_FOUND` for flags the configuration plainly defines. The defect is
-[flagd-testbed#394](https://github.com/open-feature/flagd-testbed/pull/394).
+49 scenarios pass and 16 are skipped as not claimed. `tests/tck/test_ofrep.py` says why each
+capability is not claimed, and records one defect as a known deviation: `@disabled-flags`,
+[python-sdk-contrib#418](https://github.com/open-feature/python-sdk-contrib/issues/418).
 
-This suite used to wrap the control in a `SettledControl` that polled until the flags were served.
-That is removed. Compensating here made this suite's results incomparable with every other adoption
-run against the same backend: it read a clean floor while the others bounced, and the difference was
-the wait rather than the provider. **Read a red run against the documented floor and repeat it before
-blaming the provider** — the race moves between scenarios, a real defect does not.
+**The default build still collects the suite** — `poe test` and `poe test-cov` end in
+`pytest tests/tck --collect-only`, which imports every module and starts no container.
+
+**A red run may be the backend's.** flagd-testbed 3.x can return from `POST /start` before it serves
+the reseeded flags, and a stateless provider has no initialisation to hide that window behind, so a
+run can report `FLAG_NOT_FOUND` for flags the configuration defines. The suite deliberately does not
+wait it out; repeat a red run before blaming the provider.
 
 [tck]: ../../tools/openfeature-tck/README.md
 [appendix-f]: https://github.com/open-feature/spec/blob/main/specification/appendix-f-provider-conformance.md

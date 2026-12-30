@@ -85,10 +85,6 @@ strict = true
 # linked from tools/openfeature-tck/README.md -- and is deliberately not
 # restated here.
 #
-# What is local to this package: a full run is 48 passed, 16 skipped,
-# 1 xfailed, and the xfail is the one genuine provider gap;
-# tests/tck/conftest.py accounts for it.
-#
 # The suite is still *collected* on every default build, so it cannot quietly
 # stop importing against the harness while nobody runs it. `--ignore` would
 # otherwise leave nothing checking that, since mypy here is configured over

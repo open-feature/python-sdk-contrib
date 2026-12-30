@@ -52,14 +52,8 @@ def ofrep_control(tck_backend: RunningBackend) -> BackendControl:
     """The control API client, used exactly as the harness provides it.
 
     Deliberately unwrapped, and do not add a wait here. This backend's
-    ``/start`` can return before the reseeded flags are actually served, so it
-    is tempting to poll the OFREP endpoint until they are -- but that made this
-    suite's results incomparable with every other adoption run against the same
-    backend: this one read a clean floor while the others bounced, and the
-    difference was the wait rather than the provider. The defect is
-    open-feature/flagd-testbed#394 and belongs there.
-
-    So repeat a red run before blaming the provider: the race moves between
-    scenarios, a real defect does not.
+    ``/start`` can return before the reseeded flags are served; waiting it out
+    here would make this suite's results incomparable with other adoptions of
+    the same backend. Repeat a red run before blaming the provider.
     """
     return tck_backend.control
