@@ -369,6 +369,25 @@ def test_own_tests_all_skipped_by_the_adopter_fail(
     assert "skipped by a marker or a skip of their own (2):" in run.output
 
 
+def test_own_tests_not_reached_say_that_the_run_stopped(tmp_path: Path) -> None:
+    """``-x`` on a canonical failure, before any of the adopter's own ran."""
+    mine_last = """\
+def pytest_collection_modifyitems(items):
+    items.sort(key=lambda item: "of_mine" in item.name)
+"""
+    run = _run(
+        tmp_path,
+        "-x",
+        broken="boolean",
+        conftest=mine_last,
+        features={"mine.feature": _OWN},
+    )
+
+    assert run.code == 1, run.output
+    assert "-x or --maxfail stopped the run (2):" in run.output
+    assert "selection left out" not in run.output
+
+
 def test_own_tests_a_tag_selection_matched_none_of_fail(tmp_path: Path) -> None:
     module = _SUITE_MODULE.format(broken="none", claimed="", deviations="")
     module = module.replace(
@@ -388,7 +407,7 @@ def test_own_tests_a_tag_selection_matched_none_of_fail(tmp_path: Path) -> None:
 
     assert result.returncode == 1, result.stdout
     assert "own tests: FAILED" in result.stdout
-    assert "did not run, left out or never reached (2):" in result.stdout
+    assert "filter or tag selection left out (2):" in result.stdout
     assert "conformance: PASSED" in result.stdout
 
 

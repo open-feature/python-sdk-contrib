@@ -181,6 +181,8 @@ class ResultsPlugin:
         """
         self._noted: dict[str, str] = {}
         """Every such file noted anywhere, and the module that asked for it."""
+        self._stopped = False
+        """Whether ``-x`` or ``--maxfail`` stopped the run."""
         self._report: list[tuple[str, dict[str, bool]]] = []
 
     def bind(self, node_id: str, config: TckConfig) -> None:
@@ -318,10 +320,8 @@ class ResultsPlugin:
             if not self._report_unpicked():
                 session.exitstatus = pytest.ExitCode.TESTS_FAILED
             return
-        if (
-            session.exitstatus == pytest.ExitCode.INTERRUPTED
-            and not _stopped_at_maxfail(session)
-        ):
+        self._stopped = _stopped_at_maxfail(session)
+        if session.exitstatus == pytest.ExitCode.INTERRUPTED and not self._stopped:
             self._without_result("the run was interrupted before it finished")
         passed = self._report_results()
         passed = self._report_unpicked() and passed
@@ -522,7 +522,9 @@ class ResultsPlugin:
         self._say_list("own tests failed", verdict.own_with(Outcome.FAILED))
         if verdict.own_result is OwnResult.FAILED:
             self._say_list(
-                "own tests that did not run, left out or never reached",
+                "own tests not reached, -x or --maxfail stopped the run"
+                if self._stopped
+                else "own tests the filter or tag selection left out",
                 verdict.own_with(Outcome.NOT_RUN),
             )
         self._say_list(
