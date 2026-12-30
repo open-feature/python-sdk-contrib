@@ -43,10 +43,10 @@ with the reason in a comment above them. Why a conformance suite is not a requir
 
 Two things that are this provider's rather than the policy's:
 
-- **A full run is 47 passed, 17 skipped, 1 xfailed.** The `xfail` is
-  the one genuine provider gap, recorded as a `KnownDeviation` rather than hidden.
-  `tests/tck/conftest.py` and `tests/tck/test_ofrep.py` account for the `xfail` and the skips, so a
-  reviewer running the suite can tell a new failure from a known one.
+- **A full run is 47 passed, 17 skipped, 1 xfailed.** The `xfail` is the one genuine provider gap,
+  marked strict in `tests/tck/conftest.py` rather than hidden. That file and `tests/tck/test_ofrep.py`
+  account for the `xfail` and the skips, so a reviewer running the suite can tell a new failure from a
+  known one.
 - **The default build still collects the suite** — `poe test` and `poe test-cov` end in
   `pytest tests/tck --collect-only`, which imports every module and starts no container. An excluded
   suite that has quietly stopped importing against the harness is worse than one that runs and
