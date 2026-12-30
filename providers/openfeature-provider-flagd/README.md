@@ -252,15 +252,30 @@ The exclusion lives in `pyproject.toml`: `--ignore=tests/tck` on the two tasks `
 with the reason in a comment above them. Why a conformance suite is not a required gate is
 [Appendix F, "Running the suite in CI"][appendix-f], and is not restated here.
 
-Two things that are this provider's rather than the policy's:
+The current result, against flagd-testbed v4.0.0-beta.4:
 
-- **The run is not green.** It is **5 failed, 648 passed, 75 skipped**, and
-  `tests/tck/conftest.py` accounts for each failure, so a reviewer running the suite can tell a new
-  failure from a known one.
-- **The default build still collects the suite** — `poe test` and `poe test-cov` end in
-  `pytest tests/tck --collect-only`, which imports every module and starts no container. An excluded
-  suite that has quietly stopped importing against the harness is worse than one that runs and
-  fails, and `mypy` here is configured over `src` alone, so nothing else would notice.
+```
+tck [flagd-rpc]         conformance: PASSED   own tests: FAILED
+tck [flagd-in-process]  conformance: PASSED   own tests: FAILED
+```
+
+So the command fails. The own tests are flagd-testbed's extensions, and the 18 that fail are:
+
+| Resolver | Failing | Why |
+| --- | --- | --- |
+| RPC | 16 scenarios about metadata set by targeting rules | the RPC resolver returns no flag metadata |
+| in-process | 2 rows of "a non-finite computed number in metadata" | `python-json-logic` raises on a division by zero |
+
+Claims and known deviations are in `tests/tck/test_rpc.py` and `tests/tck/test_in_process.py`. Neither
+resolver runs the `@targetURI` scenarios, since the provider has no such option, or the superseded
+`@fractional-v2` ones. A run leaves python-sdk-contrib#419's thread warning behind in-process.
+
+**The default build still collects the suite** — `poe test` and `poe test-cov` end in
+`pytest tests/tck --collect-only`, which imports every module and starts no container.
+
+FILE mode has no conformance suite yet, so `tests/e2e` still runs it, against a second testbed
+submodule on the 3.x line, `openfeature/test-harness-v3`: flagd-testbed 4.0 removed the `gherkin/`
+features it uses.
 
 [tck]: ../../tools/openfeature-tck/README.md
 [appendix-f]: https://github.com/open-feature/spec/blob/main/specification/appendix-f-provider-conformance.md

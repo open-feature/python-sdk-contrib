@@ -3,24 +3,7 @@
 One flagd process serves both resolver ports -- 8013 for RPC, 8015 for sync --
 so one stack and one ``HttpControl`` serve both suites.
 
-**A full run is ``5 failed, 648 passed, 75 skipped``**, 364 scenarios per
-resolver: the canonical set plus flagd-testbed's ``tck-extensions``. In-process
-fails 3, RPC 2, for two causes:
-
-* ``boolean-flag`` requested as a Float resolves to ``1.0`` on in-process alone,
-  because ``bool`` is a subclass of ``int``: python-sdk-contrib#417.
-* The two custom-certificate scenarios, on both resolvers. The TCK resolves the
-  stack's host as ``0.0.0.0``, a bind address the server certificate does not
-  name, so TLS verification fails; ``localhost`` passes both.
-
-The skips are the extension scenarios selected for the other resolver, the
-``@targetURI`` and ``@fractional-v2`` exclusions in ``suite.py``,
-``@large-integers`` on both resolvers and ``@reinitialization`` on RPC.
-
-One finding has nowhere else to go, because its scenario *passes*: in-process
-shutdown-under-outage leaves a ``PytestUnhandledThreadExceptionWarning`` from
-gRPC's connectivity thread behind it on every run, python-sdk-contrib#419. Noted
-so a reader knows the warning is recorded rather than noise.
+The README of this package has the current result.
 """
 
 from __future__ import annotations

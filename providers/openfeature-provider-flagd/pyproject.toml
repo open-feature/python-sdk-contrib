@@ -133,20 +133,14 @@ strict = true
 # linked from tools/openfeature-tck/README.md -- and is deliberately not
 # restated here.
 #
-# What is local to this package: a full run is 5 failed, 648 passed, 75
-# skipped, and tests/tck/conftest.py accounts for every failure.
-#
 # The suite is still *collected* on every default build, so it cannot quietly
 # stop importing against the harness while nobody runs it. `--ignore` would
 # otherwise leave nothing checking that, since mypy here is configured over
 # `src` alone.
 #
 # `ignore_fail = "return_non_zero"` is what makes that true rather than
-# aspirational: poe aborts a sequence at its first failing subtask, and this
-# package's default suite is red on this branch -- the TCK requires
-# openfeature-sdk >= 0.10 and this provider is not updated for it yet -- so the
-# collect step sat behind a step that never succeeds and never ran. Every
-# subtask now runs and a non-zero exit still propagates.
+# aspirational: poe aborts a sequence at its first failing subtask, which would
+# put the collect step behind the default suite's result.
 test = { sequence = ["test-default", "test-tck-collect"], ignore_fail = "return_non_zero" }
 test-cov = { sequence = ["test-cov-default", "test-tck-collect"], ignore_fail = "return_non_zero" }
 test-default = "pytest tests --ignore=tests/tck"
