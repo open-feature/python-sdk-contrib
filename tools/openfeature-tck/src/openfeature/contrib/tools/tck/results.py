@@ -52,7 +52,15 @@ from .extensions import (
     unloadable_extensions,
     uri_for,
 )
-from .verdict import MUST_BEHIND, Outcome, Phase, Verdict, judge, outcome_of
+from .verdict import (
+    MUST_BEHIND,
+    Outcome,
+    OwnResult,
+    Phase,
+    Verdict,
+    judge,
+    outcome_of,
+)
 
 __all__ = ["PLUGIN_NAME", "ResultsPlugin"]
 
@@ -69,6 +77,10 @@ _UNPINNED_ENV = "OPENFEATURE_TCK_SPEC_UNPINNED"
 _MAX_LISTED = 10
 """How many scenarios a list names before summarising."""
 
+_CAPABILITY_SKIPS = ("not claimed", "not expressible")
+"""How the reasons the capability gate skips with begin; the tag selection's
+skips read otherwise."""
+
 _CHECKABLE_EXITS = (
     pytest.ExitCode.OK,
     pytest.ExitCode.TESTS_FAILED,
@@ -81,7 +93,13 @@ An interrupted or misconfigured one has no result and is already red.
 
 _PASSING_EXITS = (pytest.ExitCode.OK, pytest.ExitCode.NO_TESTS_COLLECTED)
 
-_SEVERITY = (Outcome.FAILED, Outcome.PASSED, Outcome.NOT_CLAIMED, Outcome.NOT_RUN)
+_SEVERITY = (
+    Outcome.FAILED,
+    Outcome.PASSED,
+    Outcome.NOT_CLAIMED,
+    Outcome.SKIPPED,
+    Outcome.NOT_RUN,
+)
 """Which outcome speaks for a scenario that two modules of a suite collected."""
 
 
@@ -398,20 +416,22 @@ class ResultsPlugin:
             for label, asked_by in self._unloadable.items()
             if asked_by & modules
         }
-        own_not_claimed: set[str] = set()
         for node_id, is_canonical_scenario, key in members:
+            reason = self._gated.get(node_id, "")
             result = outcome_of(
                 self._phases.get(node_id, []),
-                node_id in self._gated,
+                bool(reason),
                 node_id in self._failed_attempts,
             )
             if is_canonical_scenario:
                 canonical[key] = _worst(result, canonical.get(key))
                 continue
+            if result is Outcome.NOT_CLAIMED and not reason.startswith(
+                _CAPABILITY_SKIPS
+            ):
+                result = Outcome.NOT_RUN  # left out by the tag selection
             label = describe(key)
             own[label] = _worst(result, own.get(label))
-            if self._gated.get(node_id, "").startswith(("not claimed", "not express")):
-                own_not_claimed.add(label)
 
         verdict = judge(
             claimed,
@@ -420,23 +440,18 @@ class ResultsPlugin:
             own,
             () if claims is None else claims.known_deviations,
         )
-        self._write_suite(name, claims, verdict, sorted(own_not_claimed))
+        self._write_suite(name, claims, verdict)
         return verdict.passed
 
-    def _write_suite(
-        self,
-        name: str,
-        claims: _Claims | None,
-        verdict: Verdict,
-        own_not_claimed: list[str],
-    ) -> None:
+    def _write_suite(self, name: str, claims: _Claims | None, verdict: Verdict) -> None:
         self._say(f"tck [{name}]", bold=True)
         if not self._no_result:
             self._say_result("conformance", verdict.conformance_passed)
-            if verdict.own:
-                self._say_result("own tests", not verdict.own_failed)
+            own = verdict.own_result
+            if own in (OwnResult.PASSED, OwnResult.FAILED):
+                self._say_result("own tests", own is OwnResult.PASSED)
             else:
-                self._say("  own tests: none")
+                self._say(f"  own tests: {own.value}", yellow=own is OwnResult.NOT_RUN)
         self._write_claims(claims)
 
         for deviation in verdict.stale_deviations:
@@ -453,8 +468,22 @@ class ResultsPlugin:
                 "claimed, and no canonical scenario of it ran",
                 [c.tag for c in verdict.untested],
             )
-            self._say_list("own tests failed", verdict.own_failed)
-        self._say_list("own tests skipped as not claimed", own_not_claimed, red=False)
+            self._say_list("own tests failed", verdict.own_with(Outcome.FAILED))
+        if verdict.own_result is OwnResult.FAILED:
+            self._say_list(
+                "own tests the filter or tag selection left out",
+                verdict.own_with(Outcome.NOT_RUN),
+            )
+        self._say_list(
+            "own tests skipped as not claimed",
+            verdict.own_with(Outcome.NOT_CLAIMED),
+            red=False,
+        )
+        self._say_list(
+            "own tests skipped by a marker or a skip of their own",
+            verdict.own_with(Outcome.SKIPPED),
+            red=False,
+        )
 
     def _write_claims(self, claims: _Claims | None) -> None:
         if claims is None:
@@ -508,7 +537,7 @@ def _worst(one: Outcome, other: Outcome | None) -> Outcome:
 
 
 def _unloadable_label(path: Path, why: str) -> str:
-    return f"{uri_for(path)} does not load: {why}"
+    return f"{uri_for(path)} {why}"
 
 
 def _not_run(excinfo: pytest.ExceptionInfo[BaseException]) -> bool:

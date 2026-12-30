@@ -297,6 +297,82 @@ def test_a_broken_file_asked_for_by_a_helper_module_fails_the_run(
     assert "asked for by helper.py" in result.stdout
 
 
+_OWN = """\
+@mine
+Feature: Mine
+
+  Scenario: A rule of mine
+    Given a stable provider
+    And a String-flag with key "string-flag" and a default value "bye"
+    When the flag was evaluated with details
+    Then the resolved details value should be "hi"
+
+  @other
+  Scenario: Another rule of mine
+    Given a stable provider
+"""
+
+_SKIPS_MINE = """\
+import pytest
+
+
+def pytest_itemcollected(item):
+    if "rule_of_mine" in item.name:
+        item.add_marker({mark})
+"""
+
+
+@pytest.mark.parametrize(
+    "mark",
+    ['pytest.mark.skip(reason="later")', "pytest.mark.xfail(run=False)"],
+    ids=["skip", "xfail-not-run"],
+)
+def test_own_tests_skipped_by_a_marker_are_listed_and_not_passed(
+    tmp_path: Path, mark: str
+) -> None:
+    run = _run(
+        tmp_path,
+        conftest=_SKIPS_MINE.format(mark=mark),
+        features={"mine.feature": _OWN},
+    )
+
+    assert run.code == 0, run.output
+    assert "own tests: NOT RUN" in run.output
+    assert "own tests: PASSED" not in run.output
+    assert "skipped by a marker or a skip of their own (2):" in run.output
+
+
+def test_own_tests_a_tag_selection_matched_none_of_fail(tmp_path: Path) -> None:
+    module = _SUITE_MODULE.format(broken="none", claimed="", deviations="")
+    module = module.replace(
+        "        known_deviations=(),\n",
+        '        known_deviations=(),\n        include_tags=("@nope",),\n',
+    )
+    (tmp_path / "test_two.py").write_text(module, encoding="utf-8")
+    extensions = tmp_path / "extensions"
+    extensions.mkdir()
+    (extensions / "mine.feature").write_text(_OWN, encoding="utf-8")
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 1, result.stdout
+    assert "own tests: FAILED" in result.stdout
+    assert "selection left out (2):" in result.stdout
+    assert "conformance: PASSED" in result.stdout
+
+
+def test_a_file_without_scenarios_fails_the_own_tests(tmp_path: Path) -> None:
+    run = _run(tmp_path, features={"empty.feature": "Feature: Nothing yet\n"})
+
+    assert run.code == 1, run.output
+    assert "extensions/empty.feature has no scenarios" in run.output
+    assert "own tests: FAILED" in run.output
+
+
 def test_an_extension_gated_by_an_unclaimed_capability_is_listed(
     tmp_path: Path,
 ) -> None:
@@ -310,6 +386,7 @@ Feature: Mine
     run = _run(tmp_path, features={"mine.feature": feature})
 
     assert run.code == 0, run.output
+    assert "own tests: NOT RUN" in run.output
     assert "own tests skipped as not claimed (1):" in run.output
 
 

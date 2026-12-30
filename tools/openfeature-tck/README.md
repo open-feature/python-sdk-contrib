@@ -232,7 +232,11 @@ gives two results, and the command fails when either does:
 | Result | Fails when |
 | --- | --- |
 | **conformance** | a basic scenario, or one whose capabilities are all claimed, failed or did not run; or a claimed capability had no canonical scenario that ran |
-| **own tests** | an extension scenario failed or has an undefined step, or an extension file does not load |
+| **own tests** | an extension scenario failed or has an undefined step, an extension file does not load or has no scenarios, or a filter or tag selection matched none of them |
+
+Own tests of which none ran are never shown as passed. Where the capability gate, or a skip marker or
+`xfail(run=False)` of your own, skipped them, they are shown as `NOT RUN` and listed, and do not fail
+the run.
 
 The results are printed for every suite, passing or not, with the backend control and the
 capabilities claimed, not claimed — marking those with a `MUST` of the specification behind them — and

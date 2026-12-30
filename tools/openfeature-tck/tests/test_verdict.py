@@ -8,6 +8,7 @@ from openfeature.contrib.tools.tck import Capability, KnownDeviation
 from openfeature.contrib.tools.tck.canonical import ScenarioKey
 from openfeature.contrib.tools.tck.verdict import (
     Outcome,
+    OwnResult,
     Phase,
     Verdict,
     judge,
@@ -50,9 +51,9 @@ def _phase(when: str, outcome: str = "passed", xfail: bool = False) -> Phase:
         ),
         ([_phase("setup"), _phase("call", "skipped", True)], False, Outcome.FAILED),
         # xfail(run=False), and a skip of the adopter's own.
-        ([_phase("setup", "skipped", True)], False, Outcome.NOT_RUN),
-        ([_phase("setup", "skipped")], False, Outcome.NOT_RUN),
-        ([_phase("setup"), _phase("call", "skipped")], False, Outcome.NOT_RUN),
+        ([_phase("setup", "skipped", True)], False, Outcome.SKIPPED),
+        ([_phase("setup", "skipped")], False, Outcome.SKIPPED),
+        ([_phase("setup"), _phase("call", "skipped")], False, Outcome.SKIPPED),
         ([_phase("setup", "skipped")], True, Outcome.NOT_CLAIMED),
         ([], False, Outcome.NOT_RUN),
         # An expected failure that passed did pass.
@@ -113,7 +114,8 @@ def test_own_tests_are_their_own_result() -> None:
     )
 
     assert verdict.conformance_passed
-    assert verdict.own_failed == ["extensions/x"]
+    assert verdict.own_with(Outcome.FAILED) == ["extensions/x"]
+    assert verdict.own_result is OwnResult.FAILED
     assert not verdict.passed
 
 
@@ -127,3 +129,22 @@ def test_a_deviation_changes_nothing_and_goes_stale_when_its_scenario_passes() -
     failing = _judge(deviations=(deviation,), basic=Outcome.FAILED)
     assert not failing.passed
     assert not failing.stale_deviations
+
+
+@pytest.mark.parametrize(
+    ("own", "result"),
+    [
+        ((), OwnResult.NONE),
+        ((Outcome.PASSED, Outcome.SKIPPED), OwnResult.PASSED),
+        ((Outcome.NOT_CLAIMED,), OwnResult.NOT_RUN),
+        ((Outcome.NOT_CLAIMED, Outcome.NOT_RUN), OwnResult.NOT_RUN),
+        ((Outcome.SKIPPED,), OwnResult.NOT_RUN),
+        ((Outcome.NOT_RUN,), OwnResult.FAILED),
+    ],
+)
+def test_own_tests_of_which_none_ran_are_never_passed(
+    own: tuple[Outcome, ...], result: OwnResult
+) -> None:
+    verdict = _judge(own={str(index): value for index, value in enumerate(own)})
+
+    assert verdict.own_result is result

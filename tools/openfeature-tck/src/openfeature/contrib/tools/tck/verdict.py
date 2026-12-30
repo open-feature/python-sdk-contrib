@@ -3,7 +3,9 @@
 A run has two results. **Conformance** fails when a basic scenario failed or did
 not run, when a scenario whose capabilities are all claimed failed or did not
 run, or when a claimed capability had no canonical scenario that ran. **Own
-tests**, the adopter's extension scenarios, fail when one of them failed.
+tests**, the adopter's extension scenarios, fail when one of them failed, when a
+file of theirs does not load or has none, or when a filter or tag selection
+matched none of them. Own tests of which none ran are never shown as passed.
 
 Nothing here reads a session, so the rule can be tested directly.
 """
@@ -22,6 +24,7 @@ from .config import KnownDeviation
 __all__ = [
     "MUST_BEHIND",
     "Outcome",
+    "OwnResult",
     "Phase",
     "Verdict",
     "judge",
@@ -43,8 +46,22 @@ class Outcome(Enum):
     PASSED = "passed"
     FAILED = "failed"
     NOT_RUN = "did not run"
+    """Never reached: deselected, removed, or left out by a tag selection."""
+    SKIPPED = "skipped"
+    """Reached, and skipped by something other than the capability gate."""
     NOT_CLAIMED = "not claimed"
     """Skipped by the capability gate, for an unclaimed or inexpressible one."""
+
+
+class OwnResult(Enum):
+    """The result of a suite's own tests."""
+
+    NONE = "none"
+    PASSED = "PASSED"
+    FAILED = "FAILED"
+    NOT_RUN = "NOT RUN"
+    """None ran, and nothing about that fails: the capability gate or a marker
+    of the adopter's own skipped them."""
 
 
 @dataclass(frozen=True)
@@ -83,6 +100,8 @@ def outcome_of(
         return Outcome.NOT_CLAIMED
     if any(phase.when == "call" and phase.outcome == "passed" for phase in phases):
         return Outcome.PASSED
+    if any(phase.outcome == "skipped" for phase in phases):
+        return Outcome.SKIPPED
     return Outcome.NOT_RUN
 
 
@@ -103,14 +122,25 @@ class Verdict:
         return not (self.failed or self.not_run or self.untested)
 
     @property
-    def own_failed(self) -> list[str]:
-        return sorted(
-            label for label, result in self.own.items() if result is Outcome.FAILED
-        )
+    def own_result(self) -> OwnResult:
+        results = set(self.own.values())
+        if not results:
+            return OwnResult.NONE
+        if Outcome.FAILED in results:
+            return OwnResult.FAILED
+        if Outcome.PASSED in results:
+            return OwnResult.PASSED
+        # A scenario the gate or a marker skipped shows the selection matched.
+        if results & {Outcome.NOT_CLAIMED, Outcome.SKIPPED}:
+            return OwnResult.NOT_RUN
+        return OwnResult.FAILED
+
+    def own_with(self, outcome: Outcome) -> list[str]:
+        return sorted(label for label, result in self.own.items() if result is outcome)
 
     @property
     def passed(self) -> bool:
-        return self.conformance_passed and not self.own_failed
+        return self.conformance_passed and self.own_result is not OwnResult.FAILED
 
 
 def judge(
@@ -141,7 +171,7 @@ def judge(
             failed.append(key)
         # A scenario left out is a partial run whether it is claimed or not;
         # the gate's skip is the one answer an unclaimed one may give.
-        elif result is Outcome.NOT_RUN or (
+        elif result in (Outcome.NOT_RUN, Outcome.SKIPPED) or (
             needed <= claimed and result is not Outcome.PASSED
         ):
             not_run.append(key)

@@ -118,9 +118,9 @@ def feature_paths() -> tuple[str, ...]:
 
         scenarios(*feature_paths())
 
-    An extension file that does not load is left out of the result, so that it
-    cannot stop the canonical scenarios, and is noted: it fails the suite's own
-    tests. See :func:`unloadable_extensions`.
+    An extension file that does not load, or has no scenarios, is left out of
+    the result, so that it cannot stop the canonical scenarios, and is noted: it
+    fails the suite's own tests. See :func:`unloadable_extensions`.
 
     The calling module is located from the caller's frame, which is how
     pytest-bdd locates it for ``scenarios()`` itself, so the two agree about
@@ -138,7 +138,7 @@ def feature_paths() -> tuple[str, ...]:
 
 
 def unloadable_extensions(module: Path) -> dict[Path, str]:
-    """The extension files a test module asked for that do not load, and why."""
+    """The extension files a test module asked for that give it nothing, and why."""
     return dict(_UNLOADABLE.get(_resolve(module), {}))
 
 
@@ -164,10 +164,14 @@ def _loadable(module: Path, extensions: Path) -> list[str]:
 
 
 def _why_unloadable(path: Path) -> str | None:
+    """Why a file contributes nothing, or ``None`` if it has scenarios to run."""
     try:
-        get_feature(str(path.parent), path.name)
+        feature = get_feature(str(path.parent), path.name)
     except Exception as error:  # whatever it is, it is this file's
-        return " ".join(str(error).split())[:300] or type(error).__name__
+        reason = " ".join(str(error).split())[:300] or type(error).__name__
+        return f"does not load: {reason}"
+    if not feature.scenarios:
+        return "has no scenarios"
     return None
 
 
