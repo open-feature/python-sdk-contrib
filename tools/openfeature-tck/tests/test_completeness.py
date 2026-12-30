@@ -91,6 +91,12 @@ def test_a_filtered_run_fails(tmp_path: Path) -> None:
     assert f"did not run ({_COUNT - 1}):" in run.output
 
 
+def test_a_filter_that_matches_nothing_does_not_pass(tmp_path: Path) -> None:
+    run = _run(tmp_path, "-k", "no_such_scenario_anywhere")
+
+    assert run.code != 0, run.output
+
+
 def test_a_partial_run_cannot_be_excused(tmp_path: Path) -> None:
     """There is no switch for one: it may be run to debug, and ends red."""
     run = _run(tmp_path, "-k", _ONE, environment={"TCK_PARTIAL": "1"})

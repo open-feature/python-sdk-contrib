@@ -44,6 +44,7 @@ from openfeature.contrib.tools.tck import (
 )
 from openfeature.contrib.tools.tck import capability as capability_module
 from openfeature.contrib.tools.tck import config as config_module
+from openfeature.contrib.tools.tck.canonical import canonical_capabilities
 from openfeature.contrib.tools.tck.capability import (
     capability_for_marker,
     capability_for_tag,
@@ -485,6 +486,16 @@ def test_a_claim_nothing_can_test_is_refused(
     message = str(raised.value)
     assert "no canonical scenario can test it" in message
     assert f"Claim {add} as well" in message
+
+
+def test_the_capabilities_refused_alone_are_the_ones_no_scenario_tests_alone() -> None:
+    """Derived from the assets, so a new scenario cannot leave this stale."""
+    scenarios = canonical_capabilities().values()
+    for capability in _claimable():
+        testable = any(
+            capability in tags and tags <= {capability} for tags in scenarios
+        )
+        assert bool(untestable_problems({capability})) is not testable, capability
 
 
 def test_every_claim_the_refusal_suggests_is_accepted() -> None:

@@ -75,9 +75,10 @@ class PlainMemoryControl:
 
 @pytest.fixture(scope="session")
 def tck_config() -> TckConfig:
-    """Declare the provider under test and what it can do.
+    """What the provider under test claims, which is what it can do.
 
-    Each omission is a fact about the provider rather than a convenience:
+    Each capability left unclaimed is a fact about the provider rather than a
+    convenience:
 
     * ``STALE`` and ``UNAVAILABLE_INIT`` -- omitted because there is no
       connection to lose. ``PlainMemoryControl`` does not implement
@@ -113,18 +114,11 @@ def tck_config() -> TckConfig:
       gated: the four rows failed on the value, ``disabled-boolean-flag``
       resolving to ``True`` against a caller default of ``false``.
 
-      Unlike ``NUMERIC_COERCION`` this is a field the SDK offers and does not
-      honour, so it is a defect (finding 4 in the README) -- and **withholding a
-      capability for a defect is what Appendix F's self-test carve-out
-      licenses, not something an adoption may copy**. This suite is a fixture
-      for the harness rather than a report about a third party, and it runs in
-      the ordinary build where a permanently failing scenario is a broken build
-      rather than a finding. The carve-out's condition is that the defect be
-      pinned by a test of its own, and it is:
-      ``test_every_packaged_flag_resolves_to_its_packaged_default_variant``
-      sweeps the four flags with the rest and asserts each resolves to its own
-      default variant, so the behaviour is asserted rather than only skipped and
-      the sweep turns red the day the SDK honours ``DISABLED``.
+      The behaviour is pinned by a test of its own,
+      ``test_every_packaged_flag_resolves_to_its_packaged_default_variant``,
+      which sweeps the four flags with the rest and asserts each resolves to
+      its own default variant, so it turns red the day the SDK honours
+      ``DISABLED``.
     * ``NUMERIC_COERCION`` -- omitted because the SDK's in-memory provider does
       not coerce. It hands each variant back untouched, and the client's type
       check is ``isinstance``-based, so ``integral-float-flag`` (``10.0``)
@@ -135,7 +129,7 @@ def tck_config() -> TckConfig:
       catch, and declaring the tag would have them catch it here. This is the
       withholding Appendix F still calls right after its correction: a provider
       that does not attempt the coercion at all, rather than one that attempts
-      it and gets a direction wrong. It needs no carve-out and no deviation.
+      it and gets a direction wrong. It needs no deviation.
 
     ``CONFIGURATION_CHANGE`` is declared: the SDK's provider can replace a flag
     and says which one.
