@@ -183,13 +183,26 @@ class BackendEndpoint:
     def _docker_host(self) -> str:
         """The address of the machine the Docker daemon publishes ports on.
 
-        Normally ``localhost``; the daemon's host name for a remote one, and
-        whatever ``TC_HOST`` or ``TESTCONTAINERS_HOST_OVERRIDE`` says if set.
+        Testcontainers' host override (``TC_HOST`` or
+        ``TESTCONTAINERS_HOST_OVERRIDE``) if set, else the daemon's host name
+        for a remote one, else ``localhost``.
+
+        ``localhost`` also when testcontainers cannot build a client: it talks
+        to the daemon itself and knows nothing of ``docker context``, so a setup
+        where only the CLI finds the daemon -- Colima, rootless, a context --
+        has brought the stack up and still has no client. Set ``TC_HOST`` if
+        such a daemon is on another machine.
         """
         # PLC0415: the `compose` extra, imported only once a stack exists.
+        from testcontainers.core.config import testcontainers_config  # noqa: PLC0415
         from testcontainers.core.docker_client import DockerClient  # noqa: PLC0415
 
-        return str(DockerClient().host())
+        if override := testcontainers_config.tc_host_override:
+            return str(override)
+        try:
+            return str(DockerClient().host())
+        except Exception:  # whatever the client raises, the stack is up
+            return "localhost"
 
     def port(self, internal_port: int, *, service: str | None = None) -> int:
         """The mapped host port for a container-internal port.

@@ -315,6 +315,9 @@ def test_an_unspecified_address_means_the_docker_host(
             return "docker.example"
 
     monkeypatch.setattr("testcontainers.core.docker_client.DockerClient", _RemoteDaemon)
+    monkeypatch.setattr(
+        "testcontainers.core.config.testcontainers_config.tc_host_override", None
+    )
     stack = _StubStack({(DEFAULT_BACKEND_SERVICE, BACKEND_PORT): 32768}, host=published)
     endpoint = BackendEndpoint(
         stack=stack,
@@ -322,6 +325,46 @@ def test_an_unspecified_address_means_the_docker_host(
     )
 
     assert endpoint.host == "docker.example"
+
+
+class _NoClient:
+    """A client that cannot be built: no daemon where testcontainers looks."""
+
+    def __init__(self) -> None:
+        msg = "Error while fetching server API version"
+        raise RuntimeError(msg)
+
+
+def _unspecified_endpoint() -> BackendEndpoint:
+    stack = _StubStack({(DEFAULT_BACKEND_SERVICE, BACKEND_PORT): 32768}, host="0.0.0.0")  # noqa: S104
+    return BackendEndpoint(
+        stack=stack,
+        service_ports={DEFAULT_BACKEND_SERVICE: (BACKEND_PORT,)},
+    )
+
+
+def test_without_a_docker_client_the_host_is_localhost(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The CLI brought the stack up; the client library need not find the daemon."""
+    monkeypatch.setattr("testcontainers.core.docker_client.DockerClient", _NoClient)
+    monkeypatch.setattr(
+        "testcontainers.core.config.testcontainers_config.tc_host_override", None
+    )
+
+    assert _unspecified_endpoint().host == "localhost"
+
+
+def test_the_host_override_is_honoured_without_a_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("testcontainers.core.docker_client.DockerClient", _NoClient)
+    monkeypatch.setattr(
+        "testcontainers.core.config.testcontainers_config.tc_host_override",
+        "vm.example",
+    )
+
+    assert _unspecified_endpoint().host == "vm.example"
 
 
 def test_the_host_of_a_service_publishing_several_ports_still_resolves() -> None:

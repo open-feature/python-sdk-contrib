@@ -137,7 +137,8 @@ them writes one Compose file and two declarations against it.
 yielding `.control` — the `HttpControl`, already awaited ready, and one per stack, since it remembers
 whether a disconnect left the backend down — and `.endpoint`, with `host`, `port(internal)` and
 `port(internal, service=...)`. The host is one to connect to: a port published on `0.0.0.0` or `::`
-is reported at the Docker host's address. Your Compose file must **not pin host ports**; declaring
+is reported at the Docker host's address: `TC_HOST` if set, and `localhost` where testcontainers
+cannot reach a daemon by itself, as with a `docker context`. Your Compose file must **not pin host ports**; declaring
 `backend_ports` is what lets the harness say "the Compose file does not publish 8013" at startup
 rather than three scenarios later. For a different fixture name or scope:
 
