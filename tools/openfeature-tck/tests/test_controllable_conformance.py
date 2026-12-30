@@ -1,11 +1,9 @@
 """Run the conformance suite against the TCK's own updatable in-memory provider.
 
-This is the suite that exercises the configuration-change path, and it exists
-because the SDK's in-memory provider cannot: it has no way to update a flag set,
-so ``test_in_memory_conformance`` necessarily skips those scenarios. Without
-this suite the change-event step definitions would ship with no coverage at all,
-and a break in them would first surface in a containerised provider suite where
-it looks like a provider defect.
+The configuration-change path through :class:`InProcessControl`, which is what
+an adopter with no backend uses. ``ControllableInMemoryProvider`` updates its
+flags itself, so the suite also holds on SDK releases before 0.11.0, whose
+in-memory provider cannot.
 
 It is also the reference for what an in-process control path looks like when the
 provider does support updates, which is what a file-based or

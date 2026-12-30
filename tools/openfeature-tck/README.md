@@ -374,13 +374,13 @@ the scenario ends — requirement 2.5.3 makes that harmless — and a direct cal
 **Every scenario's provider is replaced by a no-op when the scenario ends**, which shuts it down
 before the next one prepares the backend. `new_provider` should build a fresh instance each time.
 
-**The SDK's `InMemoryProvider` is why this package ships `ControllableInMemoryProvider`** and why the
-self-tests declare less than they otherwise would: it cannot update its flag set, which
-[Appendix A][appendix-a] requires
-([python-sdk#620](https://github.com/open-feature/python-sdk/issues/620)), never reads
-`InMemoryFlag.state` ([python-sdk#627](https://github.com/open-feature/python-sdk/issues/627)), and
-hands each variant back untouched, so it does not attempt numeric coercion at all — a permitted
-choice rather than a defect, and the reason `@numeric-coercion` is simply not declared there.
+**What the SDK's `InMemoryProvider` lacks** is why the self-tests declare less than they otherwise
+would: it never reads `InMemoryFlag.state`
+([python-sdk#627](https://github.com/open-feature/python-sdk/issues/627)), and hands each variant back
+untouched, so it does not attempt numeric coercion at all — a permitted choice rather than a defect,
+and the reason `@numeric-coercion` is simply not declared there. Releases before 0.11.0 cannot update
+their flag set either, which [Appendix A][appendix-a] requires, so this package ships
+`ControllableInMemoryProvider` for them.
 
 ## Contributing
 
@@ -390,7 +390,7 @@ sdist at build time. So adopting needs no submodule and contributing does:
 
 ```bash
 git submodule update --init tools/openfeature-tck/spec
-poe test   # syncs the assets first; 357 passed, 79 skipped, no Docker
+poe test   # syncs the assets first; 358 passed, 78 skipped, no Docker
 ```
 
 The copies under `src/` are gitignored, generated and carry a `DO-NOT-EDIT.txt`: a change goes to

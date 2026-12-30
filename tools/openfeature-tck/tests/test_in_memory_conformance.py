@@ -21,12 +21,14 @@ import pytest
 from pytest_bdd import scenarios
 
 from openfeature.contrib.tools.tck import (
+    CHANGING_FLAG_KEY,
     BackendType,
     Capability,
     TckConfig,
     canonical_flag_set,
     feature_paths,
 )
+from openfeature.contrib.tools.tck.provider import changing_flag
 from openfeature.provider import FeatureProvider
 from openfeature.provider.in_memory_provider import InMemoryProvider
 
@@ -38,15 +40,13 @@ class PlainMemoryControl:
     canonical flag set for every scenario, so each one already starts from an
     untouched baseline.
 
-    ``change_flag`` cannot be implemented at all, and the error says why.
-    Appendix A of the specification requires an SDK's in-memory provider to
-    "support a means of updating the flag set, resulting in the emission of
-    PROVIDER_CONFIGURATION_CHANGED events"; the Python SDK's copies its mapping
-    in the constructor and exposes no way to change it. The suite below
-    therefore leaves ``CONFIGURATION_CHANGE`` undeclared and the scenario is
-    reported as skipped with its reason, which is the honest outcome. Reaching
-    this error would mean the capability had been declared anyway.
+    ``change_flag`` updates the live provider, which the SDK's in-memory provider
+    supports from 0.11.0, as Appendix A requires.
     """
+
+    def __init__(self) -> None:
+        self._current: InMemoryProvider | None = None
+        self._changed = False
 
     @property
     def description(self) -> str:
@@ -58,21 +58,19 @@ class PlainMemoryControl:
         return "in-process"
 
     def prepare_scenario(self) -> None:
-        return None
+        self._current = None
+
+    def new_provider(self) -> FeatureProvider:
+        self._changed = False
+        self._current = InMemoryProvider(canonical_flag_set())
+        return self._current
 
     def change_flag(self) -> None:
-        msg = (
-            "openfeature.provider.in_memory_provider.InMemoryProvider cannot change its "
-            "flag set: it copies the mapping in its constructor and exposes no update "
-            "method, so a configuration change can be neither applied nor signalled. "
-            "Appendix A of the specification requires it. See "
-            "ControllableInMemoryProvider for what the SDK's provider is missing"
+        assert self._current is not None, "no provider in this scenario"
+        self._changed = not self._changed
+        self._current.update_flag(
+            CHANGING_FLAG_KEY, changing_flag("bar" if self._changed else "foo")
         )
-        raise NotImplementedError(msg)
-
-
-def _new_provider() -> FeatureProvider:
-    return InMemoryProvider(canonical_flag_set())
 
 
 @pytest.fixture(scope="session")
@@ -81,13 +79,6 @@ def tck_config() -> TckConfig:
 
     Each omission is a fact about the provider rather than a convenience:
 
-    * ``CONFIGURATION_CHANGE`` -- omitted because the SDK's in-memory provider
-      cannot update its flag set. That is a finding, not a configuration choice;
-      see ``PlainMemoryControl``. Withheld for a defect under the same Appendix F
-      self-test carve-out as ``DISABLED_FLAGS`` below, and pinned differently:
-      ``test_controllable_conformance`` *runs* these scenarios against
-      ``ControllableInMemoryProvider``, which supplies what the SDK lacks, so the
-      skip here is not the only record of them.
     * ``STALE`` and ``UNAVAILABLE_INIT`` -- omitted because there is no
       connection to lose. ``PlainMemoryControl`` does not implement
       ``ConnectionControl`` for the same reason, and the two omissions keep each
@@ -146,6 +137,9 @@ def tck_config() -> TckConfig:
       that does not attempt the coercion at all, rather than one that attempts
       it and gets a direction wrong. It needs no carve-out and no deviation.
 
+    ``CONFIGURATION_CHANGE`` is declared: the SDK's provider can replace a flag
+    and says which one.
+
     ``LARGE_INTEGERS`` is declared: a Python ``int`` is unbounded and nothing
     in this provider routes a value through a float. ``VARIANTS`` is declared
     too: the in-memory flag set is keyed by variant name, so the provider has
@@ -179,12 +173,14 @@ def tck_config() -> TckConfig:
     the capability working as intended rather than a gap: a reason cannot be
     observed without the behaviour that produces it.
     """
+    control = PlainMemoryControl()
     return TckConfig(
         name="in-memory",
-        control=PlainMemoryControl(),
-        new_provider=_new_provider,
+        control=control,
+        new_provider=control.new_provider,
         capabilities={
             Capability.EVENTS,
+            Capability.CONFIGURATION_CHANGE,
             Capability.OBJECT,
             Capability.VARIANTS,
             Capability.STRING_TYPING,
