@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 import cbor2
 import mmh3
 import semver
+from json_logic.builtins import BUILTINS, to_number
 
 MAX_WEIGHT_SUM = 2_147_483_647  # MaxInt32
 
@@ -237,6 +238,37 @@ def normalize_version(arg: typing.Any) -> semver.Version:
         version = numeric_part + ".0" * (2 - dot_count) + version[len(numeric_part) :]
 
     return semver.Version.parse(version)
+
+
+def _is_zero_divisor(dividend: typing.Any, divisor: typing.Any) -> bool:
+    # null, missing, boolean and array operands keep the JsonLogic library behaviour
+    return all(
+        isinstance(value, (int, float, str)) and not isinstance(value, bool)
+        for value in (dividend, divisor)
+    ) and bool(to_number(divisor) == 0)
+
+
+def divide(
+    data: dict, a: typing.Any = None, b: typing.Any = None, *_: typing.Any
+) -> typing.Any:
+    """``/`` giving IEEE 754 Infinity or NaN for a zero divisor, like flagd."""
+    if not _is_zero_divisor(a, b):
+        return BUILTINS["/"](data, a, b)
+    dividend = to_number(a)
+    if dividend == 0 or math.isnan(dividend):
+        return math.nan
+    infinity = math.inf if dividend > 0 else -math.inf
+    # -0.0 flips the sign
+    return infinity * math.copysign(1, to_number(b))
+
+
+def modulo(
+    data: dict, a: typing.Any = None, b: typing.Any = None, *_: typing.Any
+) -> typing.Any:
+    """``%`` giving NaN for a zero divisor, like flagd."""
+    if not _is_zero_divisor(a, b):
+        return BUILTINS["%"](data, a, b)
+    return math.nan
 
 
 def resolve(data: dict, *args: typing.Any) -> ResolveResult | None:

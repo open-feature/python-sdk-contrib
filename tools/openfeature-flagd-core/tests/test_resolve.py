@@ -453,8 +453,7 @@ def test_resolve_reserved_metadata_keys(targeting, flag_set_metadata, expected) 
             assert key not in result.flag_metadata
 
 
-# a computed product that overflows to +Inf, and +Inf - +Inf is NaN; not a division by zero,
-# which Python's JsonLogic raises on instead of returning Infinity or NaN
+# a computed product that overflows to +Inf, and +Inf - +Inf is NaN
 OVERFLOW = {"*": [{"var": "big"}, 10]}
 NON_FINITE_METADATA = {
     "resolve": [
