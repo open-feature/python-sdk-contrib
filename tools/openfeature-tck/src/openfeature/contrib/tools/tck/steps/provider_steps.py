@@ -42,6 +42,9 @@ def a_stable_provider(tck_state: TckState) -> None:
         msg = "TckConfig.new_provider returned None"
         raise AssertionError(msg)
 
+    # Before registering, so that teardown releases a provider that failed to
+    # become ready as well: the SDK holds it under the domain either way.
+    tck_state.provider = provider
     try:
         _call_within(
             lambda: api.set_provider_and_wait(provider, config.domain),
@@ -62,7 +65,6 @@ def a_stable_provider(tck_state: TckState) -> None:
         )
         raise AssertionError(msg) from exc
 
-    tck_state.provider = provider
     tck_state.client = api.get_client(config.domain)
 
 
@@ -149,9 +151,9 @@ def the_provider_is_shut_down(tck_state: TckState) -> None:
 
     The registry is not told, so the client still points at the same instance and
     an evaluation after "the provider is initialized again" reaches the very
-    object that was shut down and brought back. When the scenario ends the SDK
-    shuts the provider down once more -- a second call, which requirement 2.5.3
-    makes harmless.
+    object that was shut down and brought back. When the scenario ends the
+    provider is replaced, so the SDK shuts it down once more -- a second call,
+    which requirement 2.5.3 makes harmless.
     """
     _record_lifecycle_call(tck_state, "shutdown", tck_state.require_provider().shutdown)
 

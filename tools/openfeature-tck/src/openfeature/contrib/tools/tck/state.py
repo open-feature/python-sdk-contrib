@@ -11,13 +11,16 @@ from __future__ import annotations
 import threading
 import time
 import typing
+import warnings
 from dataclasses import dataclass, field
 
+from openfeature import api
 from openfeature.client import OpenFeatureClient
 from openfeature.evaluation_context import EvaluationContext
 from openfeature.event import EventDetails, ProviderEvent
 from openfeature.flag_evaluation import FlagMetadata, FlagType
 from openfeature.provider import FeatureProvider
+from openfeature.provider.no_op_provider import NoOpProvider
 
 from .config import TckConfig
 
@@ -354,6 +357,56 @@ class TckState:
         return recorder
 
     def teardown(self) -> None:
+        """Detach the handlers, then replace the provider with a no-op.
+
+        Replacing it is what shuts it down, so it holds no connection while the
+        next scenario prepares the backend, and the session's final shutdown is
+        left with nothing that can hang.
+        """
         for recorder in self.recorders.values():
             recorder.detach()
         self.recorders.clear()
+        if self.provider is not None:
+            _release(self.provider, self.config)
+
+
+def _release(provider: FeatureProvider, config: TckConfig) -> None:
+    """Replace ``provider`` in the suite's domain, and wait for it to be shut down.
+
+    The SDK shuts a replaced provider down on a thread of its own and says nothing
+    when it is done, so the instance's ``shutdown`` is wrapped for the duration.
+    Waited for at most ``TckConfig.ready_timeout``: a shutdown that hangs is
+    warned about and left behind rather than hanging the run.
+    """
+    if api.get_client(config.domain).provider is not provider:
+        return
+
+    finished = threading.Event()
+    attributes = getattr(provider, "__dict__", None)
+    shutdown = getattr(provider, "shutdown", None)
+    if attributes is None or shutdown is None:
+        api.set_provider(NoOpProvider(), config.domain)
+        return
+
+    def shutdown_and_report() -> None:
+        try:
+            shutdown()
+        finally:
+            finished.set()
+
+    own = attributes.get("shutdown")
+    attributes["shutdown"] = shutdown_and_report
+    try:
+        api.set_provider(NoOpProvider(), config.domain)
+        if not finished.wait(config.ready_timeout):
+            warnings.warn(
+                f"the provider's shutdown did not return within "
+                f"{config.ready_timeout}s after its scenario; the run goes on "
+                f"without it",
+                stacklevel=2,
+            )
+    finally:
+        if own is None:
+            del attributes["shutdown"]
+        else:
+            attributes["shutdown"] = own

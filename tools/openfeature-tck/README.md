@@ -112,7 +112,7 @@ have taken. A backend-less one does not implement `ConnectionControl`, so `STALE
 | `exclude_tags` | no | `()` | adopter tags whose **extension** scenarios are skipped, naming the tag in the reason. Wins over `include_tags` |
 | `known_deviations` | no | `()` | gaps the provider is known to have |
 | `event_timeout` | no | `12.0` | seconds to wait for a provider event |
-| `ready_timeout` | no | `30.0` | seconds to wait for `READY`, and the longest a direct `shutdown`/`initialize` is given before the wait is recorded as a failure |
+| `ready_timeout` | no | `30.0` | seconds to wait for `READY`, and the longest a direct `shutdown`/`initialize` is given before the wait is recorded as a failure. Also how long the end of a scenario waits for the replaced provider to shut down, warning if it does not |
 
 `event_timeout` is the knob that matters: set it comfortably above your provider's worst-case
 detection latency — a poller may need most of a poll interval — or the suite reports timeouts that
@@ -363,6 +363,9 @@ steps call the registered instance's own `shutdown()` and `initialize()`, and th
 it for `get_metadata()`. The registry is not told, so the SDK shuts the provider down once more when
 the scenario ends — requirement 2.5.3 makes that harmless — and a direct call outlasting
 `ready_timeout` fails its scenario rather than hanging the session.
+
+**Every scenario's provider is replaced by a no-op when the scenario ends**, which shuts it down
+before the next one prepares the backend. `new_provider` should build a fresh instance each time.
 
 **The SDK's `InMemoryProvider` is why this package ships `ControllableInMemoryProvider`** and why the
 self-tests declare less than they otherwise would: it cannot update its flag set, which

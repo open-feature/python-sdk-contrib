@@ -248,7 +248,9 @@ class TckConfig:
     Also the longest the suite waits on a direct ``shutdown`` or ``initialize``
     call before giving up on it and recording the wait as a failure, so that a
     provider whose shutdown hangs on a backend that is gone fails its scenario
-    with a message rather than hanging the session.
+    with a message rather than hanging the session. And the longest it waits,
+    with a warning rather than a failure, for the provider to shut down when it
+    is replaced at the end of a scenario.
     """
 
     def __post_init__(self) -> None:
