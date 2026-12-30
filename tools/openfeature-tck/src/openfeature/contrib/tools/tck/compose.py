@@ -53,7 +53,10 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import os
+import signal
 import socket
+import subprocess
 import time
 import typing
 from collections.abc import Iterator, Mapping, Sequence
@@ -272,7 +275,11 @@ class ComposeBackend:
     """
 
     startup_timeout: float = DEFAULT_STARTUP_TIMEOUT
-    """Seconds to wait for the stack and its control API to become reachable."""
+    """Seconds to bring the stack up: ``docker compose up --wait``, the declared
+    ports and the control API together.
+
+    Pulling images that are not there yet happens first and is not counted.
+    """
 
     def __post_init__(self) -> None:
         # Normalised before anything is validated, so a declaration written as
@@ -388,10 +395,11 @@ def run_compose_backend(
         def tck_backend() -> Iterator[RunningBackend]:
             yield from run_compose_backend(ComposeBackend(...))
 
-    Startup is: bring the stack up and wait for its containers, wait for every
-    declared port to accept a connection, then wait for the control API itself
-    to accept commands. The last of those is a real readiness check rather than
-    a pause -- see :meth:`HttpControl.await_ready`.
+    Startup is: pull what is missing, bring the stack up and wait for its
+    containers, wait for every declared port to accept a connection, then wait
+    for the control API itself to accept commands. The last of those is a real
+    readiness check rather than a pause -- see :meth:`HttpControl.await_ready`.
+    Everything after the pull shares ``ComposeBackend.startup_timeout``.
     """
     compose_file = backend.resolved_compose_file(root)
     if not compose_file.is_file():
@@ -404,19 +412,19 @@ def run_compose_backend(
 
     stack = _docker_compose(compose_file)
     try:
-        stack.start()
+        deadline = _compose_up(stack, backend.startup_timeout)
         endpoint = BackendEndpoint(
             stack=typing.cast("ComposeStack", stack),
             backend_service=backend.backend_service,
             service_ports=backend.exposed_ports,
         )
-        _await_ports(backend, endpoint)
+        _await_ports(backend, endpoint, deadline)
 
         control = HttpControl(
             f"http://{endpoint.host}:{endpoint.port(backend.control_port)}",
             backend_configuration=backend.backend_configuration,
         )
-        control.await_ready(backend.startup_timeout)
+        control.await_ready(max(0.0, deadline - time.monotonic()))
 
         yield RunningBackend(control=control, endpoint=endpoint, backend=backend)
     finally:
@@ -445,19 +453,77 @@ def _docker_compose(compose_file: Path) -> typing.Any:
     return DockerCompose(
         context=str(compose_file.parent),
         compose_file_name=compose_file.name,
-        # `docker compose up --wait`, so start() returns once the containers are
-        # up rather than once the command has been issued.
-        wait=True,
     )
 
 
-def _await_ports(backend: ComposeBackend, endpoint: BackendEndpoint) -> None:
+def _compose_up(stack: typing.Any, timeout: float) -> float:
+    """``docker compose up --wait``, bounded, returning the startup deadline.
+
+    Run here rather than through ``DockerCompose.start``, which has no time
+    limit. Missing images are pulled first and outside it, since how long a
+    registry takes says nothing about the stack; should the pull fail, ``up``
+    pulls, within the limit, and reports what is wrong.
+    """
+    compose = list(stack.compose_command_property)
+    subprocess.run(  # noqa: S603
+        [*compose, "pull", "--quiet", "--policy", "missing"],
+        cwd=stack.context,
+        capture_output=True,
+        check=False,
+    )
+
+    deadline = time.monotonic() + timeout
+    # A process group of its own, so that giving up reaches the Compose plugin
+    # the docker CLI runs and not the CLI alone.
+    process = subprocess.Popen(  # noqa: S603
+        [*compose, "up", "--wait"],
+        cwd=stack.context,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+    try:
+        output, _ = process.communicate(timeout=timeout)
+    except BaseException as error:
+        _kill_group(process)
+        output, _ = process.communicate()
+        if not isinstance(error, subprocess.TimeoutExpired):
+            raise
+        msg = (
+            f"the Compose stack did not come up within {timeout:g}s "
+            f"(ComposeBackend.startup_timeout). `docker compose up --wait` said:\n"
+            f"{_tail(output)}"
+        )
+        raise ControlApiError(msg) from None
+    if process.returncode != 0:
+        msg = (
+            f"`docker compose up --wait` failed with exit code "
+            f"{process.returncode}:\n{_tail(output)}"
+        )
+        raise ControlApiError(msg)
+    return deadline
+
+
+def _kill_group(process: subprocess.Popen[bytes]) -> None:
+    if not hasattr(os, "killpg"):  # pragma: no cover - Windows
+        process.kill()
+        return
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGKILL)
+
+
+def _tail(output: bytes, lines: int = 20) -> str:
+    return "\n".join(output.decode(errors="replace").splitlines()[-lines:])
+
+
+def _await_ports(
+    backend: ComposeBackend, endpoint: BackendEndpoint, deadline: float
+) -> None:
     """Wait until every declared port accepts a TCP connection.
 
     ``docker compose up --wait`` only promises the container is up, which for a
     service with no healthcheck it is well before anything is listening.
     """
-    deadline = time.monotonic() + backend.startup_timeout
     for service, ports in backend.exposed_ports.items():
         host = endpoint.host_of(service)
         for internal in ports:
