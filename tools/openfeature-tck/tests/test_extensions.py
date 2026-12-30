@@ -117,25 +117,15 @@ scenarios(*feature_paths())
 # second harness would have a second provider, or none, and none of the canonical
 # steps would have run.
 _CONFTEST_MODULE = """\
-import pytest
 from pytest_bdd import then
 
 from openfeature.contrib.tools.tck import TckState
-
-DEVIATION = "[boolean-flag-Integer-1]"
-
 
 @then("the vendor rule ran against the provider the suite registered")
 def vendor_rule_ran(tck_state: TckState) -> None:
     assert tck_state.client is not None, "no provider was registered"
     assert tck_state.last is not None, "the canonical steps did not run here"
     assert tck_state.last.value == "hi", tck_state.last
-
-
-def pytest_collection_modifyitems(items):
-    for item in items:
-        if item.name.endswith(DEVIATION):
-            item.add_marker(pytest.mark.xfail(reason="python-sdk#619"))
 """
 
 # Deliberately reuses the canonical step vocabulary and adds exactly one step of

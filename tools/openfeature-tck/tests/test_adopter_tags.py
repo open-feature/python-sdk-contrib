@@ -102,20 +102,6 @@ def tck_config():
 scenarios(*feature_paths())
 '''
 
-# The suite's own deviation, so the generated run's exit code says something
-# about the selection rather than about python-sdk#619.
-_CONFTEST_MODULE = """\
-import pytest
-
-DEVIATION = "[boolean-flag-Integer-1]"
-
-
-def pytest_collection_modifyitems(items):
-    for item in items:
-        if item.name.endswith(DEVIATION):
-            item.add_marker(pytest.mark.xfail(reason="python-sdk#619"))
-"""
-
 # Every combination the rule distinguishes, including the untagged scenario the
 # two readings of `include_tags` disagree about.
 _EXTENSION_FEATURE = f"""Feature: An adopter selects its own extension scenarios by tag
@@ -184,7 +170,6 @@ def selective_run(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Outcome
     directory = tmp_path_factory.mktemp("selective")
     files = {
         "test_selective.py": _SUITE_MODULE.format(included=INCLUDED, excluded=EXCLUDED),
-        "conftest.py": _CONFTEST_MODULE,
         f"{EXTENSIONS_DIRECTORY}/selection.feature": _EXTENSION_FEATURE,
     }
     for relative, body in files.items():

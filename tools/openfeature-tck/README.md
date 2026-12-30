@@ -359,13 +359,10 @@ adopter's questions instead of the specification's.
 
 ## Python-specific notes
 
-**A boolean satisfies an Integer request**, because the client type-checks with
-`isinstance(value, int)` and `bool` subclasses `int`. `boolean-flag` through `get_integer_details`
-returns `True` with no error code where the specification requires the code default and
-`TYPE_MISMATCH`, and the identical scenario passes in every other language's suite. Expect it in your
-own run until a release carries [python-sdk#619](https://github.com/open-feature/python-sdk/issues/619);
-the same cause reaches flagd-core's type check
-([python-sdk-contrib#417](https://github.com/open-feature/python-sdk-contrib/issues/417)).
+**Run it on `openfeature-sdk` 0.11.0 or later.** Earlier releases accept a boolean for an Integer
+request, because `bool` subclasses `int`
+([python-sdk#619](https://github.com/open-feature/python-sdk/issues/619)), so `boolean-flag` requested
+as an Integer fails there whatever your provider does.
 
 **Three steps reach the provider directly rather than through a client**, because going through the
 SDK would test the registry's bookkeeping as much as the provider: the shutdown and re-initialise
@@ -393,7 +390,7 @@ sdist at build time. So adopting needs no submodule and contributing does:
 
 ```bash
 git submodule update --init tools/openfeature-tck/spec
-poe test   # syncs the assets first; 227 passed, 41 skipped, 2 xfailed, no Docker
+poe test   # syncs the assets first; 357 passed, 79 skipped, no Docker
 ```
 
 The copies under `src/` are gitignored, generated and carry a `DO-NOT-EDIT.txt`: a change goes to
