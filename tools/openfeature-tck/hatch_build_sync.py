@@ -259,6 +259,15 @@ def sync() -> None:
         )
         raise FileNotFoundError(msg)
 
+    # Written before anything is copied, and removed only after everything is, so
+    # that a copy that stops half way does not leave unpinned assets unmarked.
+    marker = DEST_BASE / UNPINNED_MARKER
+    if os.environ.get(UNPINNED_ENV):
+        marker.write_text(
+            f"The assets beside this file were copied with {UNPINNED_ENV} set.\n",
+            encoding="utf-8",
+        )
+
     for src_name, dest_name in TREES:
         dest = DEST_BASE / dest_name
         if dest.exists():
@@ -272,13 +281,7 @@ def sync() -> None:
             dest.unlink()
         shutil.copy2(SPEC_ASSETS / src_name, dest)
 
-    marker = DEST_BASE / UNPINNED_MARKER
-    if os.environ.get(UNPINNED_ENV):
-        marker.write_text(
-            f"The assets beside this file were copied with {UNPINNED_ENV} set.\n",
-            encoding="utf-8",
-        )
-    else:
+    if not os.environ.get(UNPINNED_ENV):
         marker.unlink(missing_ok=True)
 
 

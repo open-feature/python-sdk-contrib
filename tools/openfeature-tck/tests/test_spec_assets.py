@@ -353,6 +353,23 @@ def test_an_unpinned_sync_is_remembered_until_a_pinned_one(
     assert not marker.exists()
 
 
+def test_an_unpinned_copy_that_stops_half_way_is_marked(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def stops(*_: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(hatch_build_sync, "DEST_BASE", tmp_path)
+    monkeypatch.setattr(hatch_build_sync, "checkout_pinned_spec", lambda: None)
+    monkeypatch.setattr("shutil.copytree", stops)
+    monkeypatch.setenv(UNPINNED_ENV, "1")
+
+    with pytest.raises(OSError, match="disk full"):
+        hatch_build_sync.sync()
+
+    assert (tmp_path / hatch_build_sync.UNPINNED_MARKER).is_file()
+
+
 def test_the_run_reads_the_marker_where_the_sync_writes_it() -> None:
     assert results._UNPINNED_MARKER == (
         hatch_build_sync.DEST_BASE / hatch_build_sync.UNPINNED_MARKER
