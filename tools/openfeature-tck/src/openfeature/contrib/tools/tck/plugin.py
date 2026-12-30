@@ -9,7 +9,8 @@ step an adopter defines in their own ``conftest.py`` is resolved by the same
 lookup. See :mod:`~.extensions`.
 
 It is also where the things a run must refuse to do quietly are checked: see
-:func:`unknown_tag_problem` and :func:`reserved_tag_problem`.
+:func:`unknown_tag_problem`, :func:`reserved_tag_problem` and
+:mod:`~.completeness`.
 """
 
 from __future__ import annotations
@@ -29,6 +30,8 @@ from .capability import (
     expired_reservations,
     unknown_capabilities,
 )
+from .completeness import PLUGIN_NAME as COMPLETENESS_PLUGIN
+from .completeness import CompletenessCheck
 from .compose import ComposeBackend, RunningBackend, run_compose_backend
 from .config import TckConfig
 from .extensions import canonical_tags, is_canonical, uri_for
@@ -50,7 +53,7 @@ pytest_plugins = [
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Register the capability tags as markers.
+    """Register the capability tags as markers, and the completeness check.
 
     pytest-bdd turns every Gherkin tag into a marker with
     ``getattr(pytest.mark, tag)`` without registering it, which raises
@@ -62,6 +65,7 @@ def pytest_configure(config: pytest.Config) -> None:
             "markers",
             f"{capability.value}: OpenFeature provider TCK capability {capability.tag}",
         )
+    config.pluginmanager.register(CompletenessCheck(config), COMPLETENESS_PLUGIN)
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
@@ -260,7 +264,28 @@ def tck_state(tck_config: TckConfig) -> typing.Iterator[TckState]:
 
 
 @pytest.fixture(autouse=True)
-def _tck_scenario_gate(request: pytest.FixtureRequest) -> None:
+def _tck_suite_binding(request: pytest.FixtureRequest) -> None:
+    """Note which suite this scenario's module belongs to, before any gate."""
+    if _suite_feature(request.node) is None:
+        return
+    try:
+        config: TckConfig = request.getfixturevalue("tck_config")
+    except pytest.FixtureLookupError:
+        return
+    _completeness(request).bind(request.node.nodeid, config.name)
+
+
+def _completeness(request: pytest.FixtureRequest) -> CompletenessCheck:
+    return typing.cast(
+        "CompletenessCheck",
+        request.config.pluginmanager.get_plugin(COMPLETENESS_PLUGIN),
+    )
+
+
+@pytest.fixture(autouse=True)
+def _tck_scenario_gate(
+    request: pytest.FixtureRequest, _tck_suite_binding: None
+) -> None:
     """Autouse wrapper around the two gates a scenario passes before it runs.
 
     Plain functions behind a one-line fixture, so the decisions they make can be
@@ -269,8 +294,14 @@ def _tck_scenario_gate(request: pytest.FixtureRequest) -> None:
 
     The order lives in :func:`apply_scenario_gates` for the same reason: it is
     a decision, and one a test should be able to make without a session.
+
+    A skip raised here is the one kind :mod:`~.completeness` counts as run.
     """
-    apply_scenario_gates(request)
+    try:
+        apply_scenario_gates(request)
+    except pytest.skip.Exception:
+        _completeness(request).gate_skipped(request.node.nodeid)
+        raise
 
 
 def apply_scenario_gates(request: pytest.FixtureRequest) -> None:

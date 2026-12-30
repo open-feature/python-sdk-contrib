@@ -233,6 +233,12 @@ test-tck = "pytest tests/tck"
 test-tck-collect = "pytest tests/tck --collect-only -q"
 ```
 
+**A run that leaves canonical scenarios out fails.** Every suite has to execute all of them: `-k`,
+`-m`, `--deselect`, a skip marker of your own or a `pytest.skip` from a fixture each leave some out
+without being an error to pytest. A skip from the capability gate counts, since the scenario was asked
+and says why not; your extension scenarios neither count nor close a gap. To work on one scenario, set
+`TCK_PARTIAL=1`, which lists what was left out without failing the run.
+
 Put a comment above them saying why, so the exclusion cannot read as an oversight, and record the
 current tally where a reviewer will see it — **read the tally rather than the green check**, since a
 conformance suite carries failures by design. Both adoptions here do exactly that.
