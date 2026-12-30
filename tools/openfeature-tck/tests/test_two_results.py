@@ -488,6 +488,21 @@ def test_one_name_with_different_claims_gives_no_result(
     assert "conformance:" not in result.stdout
 
 
+def test_one_broken_configuration_does_not_hide_the_other_suites(
+    tmp_path: Path,
+) -> None:
+    broken = _SUITE_MODULE.format(broken="none", claimed="", deviations="")
+    broken = broken.replace("def tck_config():", "def tck_config(no_such_fixture):")
+    (tmp_path / "test_broken.py").write_text(broken, encoding="utf-8")
+    run = _run(tmp_path)
+
+    assert run.code == 1, run.output
+    assert "[test_broken.py] there is no 'no_such_fixture' fixture" in run.output
+    assert "tck [test_broken.py]" in run.output
+    assert run.output.count("NO RESULT, see above") == 1
+    assert run.output.count("conformance: PASSED") == 1
+
+
 def test_no_stale_deviation_is_named_without_a_result(tmp_path: Path) -> None:
     deviations = (
         'KnownDeviation.untracked("fixed since", '

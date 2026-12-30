@@ -169,6 +169,11 @@ class ResultsPlugin:
         self._definitions: list[tuple[object, str]] = []
         """Each ``tck_config`` value set up in this process, and its definition."""
         self._no_result: list[str] = []
+        """Why the whole run has no result."""
+        self._unconfigured: dict[str, str] = {}
+        """Node to why its ``tck_config`` could not be had."""
+        self._conflicting: set[str] = set()
+        """Suite names configured with different claims."""
         self._unloadable: dict[str, set[str]] = {}
         """The modules that picked up each extension file that does not load.
 
@@ -188,15 +193,11 @@ class ResultsPlugin:
     def _claim(self, name: str, claims: _Claims) -> None:
         """Keep what a suite says about itself, which has to be one thing."""
         if self._claims.setdefault(name, claims) != claims:
-            self._without_result(
-                f"the suite {name!r} was configured with different claims, so one "
-                f"configuration could fill the gaps of another. Give each a name "
-                f"of its own"
-            )
+            self._conflicting.add(name)
 
     def without_config(self, node_id: str, reason: str) -> None:
         """A scenario's ``tck_config`` could not be had."""
-        self._without_result(reason)
+        self._unconfigured[node_id] = reason
 
     def gate_skipped(self, node_id: str, reason: str) -> None:
         self._gated[node_id] = reason
@@ -249,7 +250,10 @@ class ResultsPlugin:
         seen = getattr(node, "workeroutput", {}).get(_WORKER_OUTPUT)
         if seen is None:
             return
-        collected, gated, suites, claims, no_result, unloadable, failed, noted = seen
+        collected, gated, suites, claims, without, unloadable, failed, noted = seen
+        unconfigured, conflicting = without
+        self._unconfigured.update(unconfigured)
+        self._conflicting.update(conflicting)
         self._noted.update(noted)
         for label, asked_by in unloadable.items():
             self._unloadable.setdefault(label, set()).update(asked_by)
@@ -267,8 +271,6 @@ class ResultsPlugin:
                 name,
                 _Claims(tuple(claimed), control, tuple(map(tuple, deviations))),
             )
-        for reason in no_result:
-            self._without_result(reason)
 
     def _note_unloadable(self) -> None:
         for module, path, why in noted_extensions():
@@ -297,7 +299,7 @@ class ResultsPlugin:
                     name: (c.claimed, c.control, c.deviations)
                     for name, c in self._claims.items()
                 },
-                self._no_result,
+                (self._unconfigured, list(self._conflicting)),
                 self._unloadable,
                 list(self._failed_attempts),
                 self._noted,
@@ -383,8 +385,6 @@ class ResultsPlugin:
         else:
             if not scenarios:
                 self._without_result("no canonical scenario can be found to check")
-        for problem in self._shared_names():
-            self._without_result(problem)
         if os.environ.get(_UNPINNED_ENV) or _UNPINNED_MARKER.exists():
             self._without_result(
                 f"the assets were synced with {_UNPINNED_ENV} set, so they are not "
@@ -392,27 +392,59 @@ class ResultsPlugin:
                 f"again without it"
             )
 
-        passed = True
-        if self._no_result:
-            passed = False
-            self._say("tck: NO RESULT, so this run failed:", red=True)
-            for reason in self._no_result:
-                self._say(f"  - {reason}", red=True)
+        without = self._suites_without_result(suites)
+        self._say_no_result(without)
+        passed = not self._no_result and not without
         for name, members in sorted(suites.items()):
-            passed = self._report_suite(name, members, scenarios) and passed
+            has_result = not self._no_result and name not in without
+            passed = self._report_suite(name, members, scenarios, has_result) and passed
         return passed
 
-    def _shared_names(self) -> Iterable[str]:
-        """Suite names that more than one ``tck_config`` definition gave."""
+    def _say_no_result(self, without: dict[str, list[str]]) -> None:
+        reasons = [
+            *self._no_result,
+            *(f"[{name}] {why}" for name in sorted(without) for why in without[name]),
+        ]
+        if reasons:
+            self._say("tck: NO RESULT, so this run failed:", red=True)
+        for reason in reasons:
+            self._say(f"  - {reason}", red=True)
+
+    def _suites_without_result(
+        self, suites: dict[str, list[tuple[str, bool, ScenarioKey]]]
+    ) -> dict[str, list[str]]:
+        """Why each suite that has no result of its own has none.
+
+        One broken configuration is not allowed to hide what the others did.
+        """
+        without: dict[str, dict[str, None]] = {}
+        for name, members in suites.items():
+            for node_id, _, _ in members:
+                if node_id in self._unconfigured:
+                    reason = self._unconfigured[node_id]
+                    without.setdefault(name, {})[reason] = None
+        for name, reason in self._shared_names():
+            without.setdefault(name, {})[reason] = None
+        for name in self._conflicting:
+            without.setdefault(name, {})[
+                "it was configured with different claims, so one configuration "
+                "could fill the gaps of another. Give each a name of its own"
+            ] = None
+        return {name: list(reasons) for name, reasons in without.items()}
+
+    def _shared_names(self) -> Iterable[tuple[str, str]]:
+        """Suite names that more than one ``tck_config`` definition gave, and why
+        that leaves them without a result."""
         definitions: dict[str, set[str]] = {}
         for name, definition in self._suites.values():
             definitions.setdefault(name, set()).add(definition)
         for name, found in sorted(definitions.items()):
             if len(found) > 1:
                 yield (
+                    name,
                     f"{len(found)} different tck_config fixtures give their suite "
                     f"the name {name!r}, so one could fill the gaps of another. Give "
-                    f"each configuration a name of its own: {', '.join(sorted(found))}"
+                    f"each configuration a name of its own: {', '.join(sorted(found))}",
                 )
 
     def _report_suite(
@@ -420,6 +452,7 @@ class ResultsPlugin:
         name: str,
         members: list[tuple[str, bool, ScenarioKey]],
         scenarios: typing.Mapping[ScenarioKey, frozenset[Capability]],
+        has_result: bool,
     ) -> bool:
         claims = self._claims.get(name)
         claimed = frozenset[Capability]() if claims is None else claims.capabilities
@@ -454,12 +487,14 @@ class ResultsPlugin:
             own,
             () if claims is None else claims.known_deviations,
         )
-        self._write_suite(name, claims, verdict)
+        self._write_suite(name, claims, verdict, has_result)
         return verdict.passed
 
-    def _write_suite(self, name: str, claims: _Claims | None, verdict: Verdict) -> None:
+    def _write_suite(
+        self, name: str, claims: _Claims | None, verdict: Verdict, has_result: bool
+    ) -> None:
         self._say(f"tck [{name}]", bold=True)
-        if not self._no_result:
+        if has_result:
             self._say_result("conformance", verdict.conformance_passed)
             own = verdict.own_result
             if own in (OwnResult.PASSED, OwnResult.FAILED):
@@ -468,22 +503,23 @@ class ResultsPlugin:
                 self._say(f"  own tests: {own.value}", yellow=own is OwnResult.NOT_RUN)
         self._write_claims(claims)
 
-        # Nothing is to be removed on the strength of a run without a result.
-        for deviation in () if self._no_result else verdict.stale_deviations:
+        if not has_result:
+            self._say("  NO RESULT, see above", red=True)
+            return
+        for deviation in verdict.stale_deviations:
             self._say(
                 f"  WARNING: the basic scenario {deviation.scenario!r} passed, and "
                 f"a known deviation still names it. Remove the entry: "
                 f"{deviation.summary!r}",
                 yellow=True,
             )
-        if not self._no_result:
-            self._say_list("failed", [describe(k) for k in verdict.failed])
-            self._say_list("did not run", [describe(k) for k in verdict.not_run])
-            self._say_list(
-                "claimed, and no canonical scenario of it ran",
-                [c.tag for c in verdict.untested],
-            )
-            self._say_list("own tests failed", verdict.own_with(Outcome.FAILED))
+        self._say_list("failed", [describe(k) for k in verdict.failed])
+        self._say_list("did not run", [describe(k) for k in verdict.not_run])
+        self._say_list(
+            "claimed, and no canonical scenario of it ran",
+            [c.tag for c in verdict.untested],
+        )
+        self._say_list("own tests failed", verdict.own_with(Outcome.FAILED))
         if verdict.own_result is OwnResult.FAILED:
             self._say_list(
                 "own tests the filter or tag selection left out",
