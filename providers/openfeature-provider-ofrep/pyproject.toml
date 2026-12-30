@@ -85,11 +85,10 @@ strict = true
 # linked from tools/openfeature-tck/README.md -- and is deliberately not
 # restated here.
 #
-# What is local to this package: a full run is 2 failed, 45 passed, 17 skipped,
-# 1 xfailed. Both failures are canonical flags flagd-testbed does not seed yet,
-# and the xfail is the one genuine provider gap; tests/tck/conftest.py accounts
-# for them. Docker is not what decides the exclusion -- the flagd package's
-# `tests/e2e` needs Docker too and does run.
+# What is local to this package: a full run is 47 passed, 17 skipped,
+# 1 xfailed, and the xfail is the one genuine provider gap;
+# tests/tck/conftest.py accounts for it. Docker is not what decides the
+# exclusion -- the flagd package's `tests/e2e` needs Docker too and does run.
 #
 # The suite is still *collected* on every default build, so it cannot quietly
 # stop importing against the harness while nobody runs it. `--ignore` would

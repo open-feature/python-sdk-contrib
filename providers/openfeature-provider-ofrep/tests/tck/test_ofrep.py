@@ -34,17 +34,14 @@ restarts the flagd process. It is the only timing knob this provider has
 """
 
 # Every capability below was declared, the suite run, and its scenarios seen to
-# pass -- bar the one row named under VARIANTS. The code references say where the
-# behaviour lives, so a reader can check the claim.
+# pass. The code references say where the behaviour lives, so a reader can check
+# the claim.
 #
 #   OBJECT      ofrep/__init__.py:105-113, and the type check at
 #               ofrep/__init__.py:248 admits `(dict, list)` -- so a JSON object
 #               comes back as one rather than rejected or flattened.
 #   VARIANTS    ofrep/__init__.py:160 carries the response's `variant` into the
-#               details. Seven of the outline's eight rows pass; the eighth asks
-#               for `large-integer-flag`, which no released flagd-testbed seeds
-#               (see conftest.py). Withholding over it would say this provider
-#               does not name variants, which the other seven rows show is false.
+#               details. All eight of the outline's rows pass.
 #   TARGETING   ofrep/__init__.py:229-230 puts the targeting key into the request
 #               body's `context`, so flagd evaluates the rule against it. All
 #               three scenarios pass, and for a protocol with no types on the
@@ -128,13 +125,11 @@ restarts the flagd process. It is the only timing knob this provider has
 #     declaring this would leave the claim unexamined.
 #
 #   LARGE_INTEGERS
-#     The one withholding here that is about the backend rather than the
-#     provider: the tag's one scenario asks for `huge-integer-flag` and no
-#     released flagd-testbed seeds it. Nothing in this path would narrow the
-#     value -- a JSON number decodes into an unbounded Python `int` and the type
-#     check admits it unchanged -- and the suite cannot show that, which is the
-#     point. Declare the tag once open-feature/flagd-testbed#392 is in the
-#     image, or the withholding starts reading as a claim about the provider.
+#     Not declared yet, and not for anything this provider does. The tag's one
+#     scenario asks for `huge-integer-flag`, which flagd-testbed seeds from
+#     v3.11.0 (open-feature/flagd-testbed#392), and nothing in this path would
+#     narrow the value -- a JSON number decodes into an unbounded Python `int`
+#     and the type check admits it unchanged.
 #
 #   CACHING
 #     No scenario carries the tag.

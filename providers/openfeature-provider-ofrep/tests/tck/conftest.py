@@ -1,10 +1,8 @@
 """Session fixtures for the OFREP conformance suite, and one recorded deviation.
 
-A full run is ``2 failed, 45 passed, 17 skipped, 1 xfailed``. Both failures ask
-for ``large-integer-flag``, which no released flagd-testbed seeds --
-open-feature/flagd-testbed#392 adds it, along with the two other canonical flags
-the image is missing. Neither carries a ``KnownDeviation``: the gap is the
-backend's flag set, not the provider's.
+A full run is ``47 passed, 17 skipped, 1 xfailed``. The skips are the
+capabilities ``test_ofrep.py`` does not declare, and the xfail is the one genuine
+provider gap, marked at the bottom of this module.
 """
 
 from __future__ import annotations
