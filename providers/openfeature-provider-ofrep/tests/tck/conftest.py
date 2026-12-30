@@ -1,9 +1,4 @@
-"""Session fixtures for the OFREP conformance suite, and one recorded deviation.
-
-A full run is ``48 passed, 16 skipped, 1 xfailed``. The skips are the
-capabilities ``test_ofrep.py`` does not declare, and the xfail is the one genuine
-provider gap, marked at the bottom of this module.
-"""
+"""Session fixtures for the OFREP conformance suite."""
 
 from __future__ import annotations
 
@@ -68,31 +63,3 @@ def ofrep_control(tck_backend: RunningBackend) -> BackendControl:
     scenarios, a real defect does not.
     """
     return tck_backend.control
-
-
-# The single scenario this provider cannot satisfy, marked xfail(strict=True) so
-# that it stays in the report with its reason attached and the suite fails the
-# moment it starts passing -- the marker goes when the bug is fixed rather than
-# lingering as a lie.
-
-_BOOL_AS_INT = (
-    "test_requesting_the_wrong_type_returns_the_code_default[boolean-flag-Integer-1]"
-)
-
-_REASON = (
-    "bool satisfies an Integer request. OFREP carries no requested type on the "
-    "wire, so the whole type check is the provider's, at "
-    "ofrep/__init__.py:244-256: FlagType.INTEGER maps to `int` and the check is "
-    "isinstance(value, int), which bool is a subclass of in Python. boolean-flag "
-    "requested as an Integer therefore returns True with reason STATIC and no "
-    "error code, where the specification requires the code default and "
-    "TYPE_MISMATCH. The Python SDK client type-checks the same way, so fixing "
-    "only one of the two is not enough. "
-    "See https://github.com/open-feature/python-sdk/issues/619"
-)
-
-
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    for item in items:
-        if item.name == _BOOL_AS_INT:
-            item.add_marker(pytest.mark.xfail(reason=_REASON, strict=True))
