@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import dataclasses
-import importlib.util
 import os
 import subprocess
 import sys
@@ -301,17 +300,49 @@ completeness.canonical_scenarios = frozenset
     assert "cannot be checked" in run.output
 
 
-@pytest.mark.skipif(
-    importlib.util.find_spec("xdist") is None, reason="pytest-xdist is not installed"
+# Under `loadgroup` pytest-xdist before 3.9 renames the node id of every grouped
+# item to `...@group`, after collection, and the workers report by that.
+# Marked as collected, so that xdist sees the groups whatever its version.
+_GROUPED = """\
+import pytest
+
+
+def pytest_itemcollected(item):
+    item.add_marker(pytest.mark.xdist_group(f"group-{len(item.name) % 3}"))
+"""
+
+
+@pytest.mark.parametrize(
+    ("distribution", "conftest"),
+    [(("-n", "2"), ""), (("-n", "2", "--dist", "loadgroup"), _GROUPED)],
+    ids=["load", "loadgroup"],
 )
-def test_workers_are_checked_together(tmp_path: Path) -> None:
-    whole = _run(tmp_path, "-n", "2")
-    filtered = _run(tmp_path, "-n", "2", "-k", _ONE)
+def test_workers_are_checked_together(
+    tmp_path: Path, distribution: tuple[str, ...], conftest: str
+) -> None:
+    whole = _run(tmp_path, *distribution, conftest=conftest)
+    filtered = _run(tmp_path, *distribution, "-k", _ONE, conftest=conftest)
 
     assert "did not run" not in whole.output, whole.output
     assert (
         f"{_COUNT - 1} of {_COUNT} canonical scenarios did not run" in filtered.output
-    )
+    ), filtered.output
+
+
+def test_node_ids_renamed_after_collection_are_followed(tmp_path: Path) -> None:
+    """What pytest-xdist 3.8 does to a grouped item, without the workers."""
+    conftest = """\
+import pytest
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(items):
+    for item in items:
+        item._nodeid = f"{item.nodeid}@group"
+"""
+    run = _run(tmp_path, conftest=conftest)
+
+    assert "did not run" not in run.output, run.output
 
 
 def test_every_outline_row_is_its_own_scenario() -> None:

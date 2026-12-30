@@ -46,6 +46,8 @@ dev = [
   "coverage[toml]>=7.10.0,<8.0.0",
   "mypy>=1.18.0,<2.0.0",
   "poethepoet>=0.37.0",
+  # So the completeness check's work across pytest-xdist workers is tested.
+  "pytest-xdist>=3.8.0,<4.0.0",
   # The `compose` extra, so the lazy import in compose.py is type-checked
   # against the real DockerCompose rather than waved through. Nothing in this
   # package's own tests starts a container -- the flagd adoption is what proves
