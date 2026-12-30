@@ -9,7 +9,10 @@ is not reported a second time.
 
 **A suite** is every test module sharing one ``TckConfig.name``. A module is
 looked at once it collected a canonical scenario, or ran an extension one against
-a ``tck_config``.
+a ``tck_config``. Collected is what counts, so scenarios a ``conftest.py`` takes
+out afterwards are still missed. A module is not looked at if all of it was
+deselected, through ``-k``, ``-m`` or ``--deselect``, or if it never came to be
+collected: ``pytest.skip(allow_module_level=True)``, ``collect_ignore``.
 
 **One name, one ``tck_config``.** Modules may share a definition, and are then one
 suite. Two definitions giving the same name would be read as one too, each
@@ -65,7 +68,11 @@ class CompletenessCheck:
 
     def __init__(self, config: pytest.Config) -> None:
         self._config = config
-        self._collected: dict[str, ScenarioKey] = {}
+        self._items: list[tuple[pytest.Item, ScenarioKey]] = []
+        """Every canonical scenario collected, whatever happens to it afterwards."""
+        self._deselected: set[int] = set()
+        """``id()`` of the items deselected; pytest-xdist renames node ids."""
+        self._from_workers: dict[str, ScenarioKey] = {}
         self._gate_skipped: set[str] = set()
         self._ran: set[str] = set()
         self._suites: dict[str, tuple[str, str]] = {}
@@ -95,11 +102,21 @@ class CompletenessCheck:
             self._definitions.append((value, where))
         return value
 
-    def pytest_collection_modifyitems(self, items: list[pytest.Item]) -> None:
-        for item in items:
-            key = _canonical_key(item)
-            if key is not None:
-                self._collected[item.nodeid] = key
+    def pytest_itemcollected(self, item: pytest.Item) -> None:
+        key = _canonical_key(item)
+        if key is not None:
+            self._items.append((item, key))
+
+    def pytest_deselected(self, items: list[pytest.Item]) -> None:
+        self._deselected.update(map(id, items))
+
+    def _collected(self) -> dict[str, ScenarioKey]:
+        """The canonical scenarios of this session, by the node id they end up with."""
+        return self._from_workers | {
+            item.nodeid: key
+            for item, key in self._items
+            if id(item) not in self._deselected
+        }
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         if report.when == "call":
@@ -121,7 +138,7 @@ class CompletenessCheck:
             return
         collected, ran, suites = seen
         for node_id, (uri, name, row) in collected.items():
-            self._collected[node_id] = (uri, name, tuple(map(tuple, row)))
+            self._from_workers[node_id] = (uri, name, tuple(map(tuple, row)))
         self._ran.update(ran)
         for node_id, (name, definition) in suites.items():
             self._suites[node_id] = (name, definition)
@@ -130,7 +147,7 @@ class CompletenessCheck:
         worker_output = getattr(session.config, "workeroutput", None)
         if worker_output is not None:
             worker_output[_WORKER_OUTPUT] = (
-                self._collected,
+                self._collected(),
                 list(self._ran),
                 self._suites,
             )
@@ -191,11 +208,12 @@ class CompletenessCheck:
                 return self._suites[node_id][0]
             return names.get(_module(node_id), _module(node_id))
 
+        collected = self._collected()
         executed: dict[str, set[ScenarioKey]] = {
-            suite_of(node_id): set() for node_id in [*self._collected, *self._suites]
+            suite_of(node_id): set() for node_id in [*collected, *self._suites]
         }
-        for node_id in self._ran & set(self._collected):
-            executed[suite_of(node_id)].add(self._collected[node_id])
+        for node_id in self._ran & set(collected):
+            executed[suite_of(node_id)].add(collected[node_id])
         if not executed:
             return
 

@@ -168,6 +168,37 @@ scenarios(*(str(path) for path in files[{part}]))
     assert "different tck_config fixtures" not in run.output, run.output
 
 
+def test_scenarios_a_nested_conftest_removes_are_missed(tmp_path: Path) -> None:
+    """Removed without a word, after they were collected."""
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    (nested / "conftest.py").write_text(
+        """\
+def pytest_collection_modifyitems(items):
+    items[:] = [item for item in items if "nested" not in item.nodeid]
+""",
+        encoding="utf-8",
+    )
+    (nested / "test_nested.py").write_text(
+        _SUITE_MODULE.replace('"partial"', '"nested"'), encoding="utf-8"
+    )
+    run = _run(tmp_path)
+
+    assert run.code == 1, run.output
+    assert f"{_COUNT} of {_COUNT} canonical scenarios did not run" in run.output
+
+
+def test_a_module_deselected_as_a_whole_is_not_looked_at(tmp_path: Path) -> None:
+    """So that ``-k`` for a test of one's own does not fail on the TCK's."""
+    (tmp_path / "test_own.py").write_text(
+        "def test_something_of_ones_own():\n    pass\n", encoding="utf-8"
+    )
+    run = _run(tmp_path, "-k", "something_of_ones_own")
+
+    assert run.code == 0, run.output
+    assert "did not run" not in run.output
+
+
 def _two_suites(tmp_path: Path, *arguments: str) -> Run:
     """Two adoptions calling themselves the same; one leaves a scenario out."""
     (tmp_path / "test_second.py").write_text(_SUITE_MODULE, encoding="utf-8")
