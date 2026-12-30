@@ -41,7 +41,7 @@ import json
 import platform
 import typing
 from dataclasses import dataclass, field
-from pathlib import Path, PurePath
+from pathlib import Path
 
 import cucumber_messages as cucumber
 from gherkin.ast_builder import AstBuilder
@@ -50,7 +50,6 @@ from gherkin.pickles.compiler import Compiler
 from gherkin.stream.id_generator import IdGenerator
 
 from .canonical import ScenarioKey
-from .capability import Capability, capability_for_tag
 
 __all__ = [
     "MESSAGES_FORMAT",
@@ -147,8 +146,6 @@ class ScenarioIdentity:
     which is why it is not on its own an identity.
     """
 
-    tags: tuple[str, ...]
-
     example: tuple[tuple[str, str], ...] = ()
     """The Examples row, as header/cell pairs, for a scenario from an outline.
 
@@ -159,11 +156,6 @@ class ScenarioIdentity:
     generated test over the row, and the row is the one thing both sides of that
     join can see.
     """
-
-    def capabilities(self) -> tuple[Capability, ...]:
-        """The capabilities this scenario's tags gate it behind."""
-        gated = (capability_for_tag(tag) for tag in self.tags)
-        return tuple(capability for capability in gated if capability is not None)
 
 
 @dataclass(frozen=True)
@@ -577,7 +569,7 @@ def _meta(implementation: str, implementation_version: str) -> cucumber.Meta:
             name=implementation, version=implementation_version
         ),
         os=cucumber.Product(name=platform.system() or _UNKNOWN_VERSION),
-        protocol_version=_protocol_version(),
+        protocol_version=messages_protocol_version(),
         runtime=cucumber.Product(
             name=platform.python_implementation(), version=platform.python_version()
         ),
@@ -585,24 +577,11 @@ def _meta(implementation: str, implementation_version: str) -> cucumber.Meta:
 
 
 def messages_protocol_version() -> str:
-    """The Messages release this stream was produced against.
+    """The Messages release the stream is written against.
 
-    Exposed because the report envelope has to record it too. Messages is
-    versioned and the implementations pin different releases -- this one is on
-    34.2.0 while the Go TCK builds against v21 -- so a consumer holding two
-    reports cannot assume one schema validates both. Sharing this one function
-    with the stream's own Meta message means the envelope and the stream cannot
-    disagree about which release produced it.
-    """
-    return _protocol_version()
-
-
-def _protocol_version() -> str:
-    """The Messages version this stream is written against.
-
-    Read from the installed library rather than written down, because the library
-    is what decides: a version pinned here would go on claiming 34.2.0 after a
-    dependency bump moved the types underneath it.
+    Read from the installed library rather than written down, since the library is
+    what decides. The stream's Meta message and the report envelope both record
+    it, because implementations pin different releases.
     """
     try:
         return importlib.metadata.version(_MESSAGES_DISTRIBUTION)
@@ -626,15 +605,3 @@ def _duration(nanoseconds: int) -> cucumber.Duration:
     return cucumber.Duration(
         seconds=nanoseconds // 1_000_000_000, nanos=nanoseconds % 1_000_000_000
     )
-
-
-def feature_uri(relative_filename: str) -> str:
-    """Normalise pytest-bdd's relative feature path into a Cucumber uri.
-
-    pytest-bdd builds it with ``os.path.join``, so on Windows it arrives
-    backslash-separated. A uri is slash-separated everywhere, and the same string
-    has to appear in the ``Source``, the ``GherkinDocument`` and every ``Pickle``
-    or nothing ties them together -- so a report emitted on Windows would
-    otherwise not be comparable with one emitted on Linux.
-    """
-    return PurePath(relative_filename).as_posix()

@@ -103,14 +103,6 @@ directory to interrogate, and the revision the assets came from is exactly what
 the report has to name.
 """
 
-_TAG_PATTERN = re.compile(r"^[a-z0-9-]+$")
-"""What the schema accepts as a tag, minus the leading at-sign.
-
-Tags that do not match are dropped rather than emitted, because an invalid
-document helps nobody; the canonical feature files carry none, so this only bites
-a feature file that has been forked, which is itself worth noticing.
-"""
-
 _UNSAFE_IN_FILENAME = re.compile(r"[^A-Za-z0-9._-]")
 
 
@@ -302,14 +294,6 @@ class SuiteReport:
         if description:
             backend["description"] = description
         return backend
-
-
-def normalise_tags(tags: typing.Iterable[str]) -> tuple[str, ...]:
-    """Turn Gherkin tags as pytest-bdd holds them into the form the schema wants.
-
-    pytest-bdd strips the leading at-sign; the schema requires it back.
-    """
-    return tuple(sorted(f"@{tag}" for tag in tags if _TAG_PATTERN.match(tag)))
 
 
 def report_stem(suite_name: str) -> str:

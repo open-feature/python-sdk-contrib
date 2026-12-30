@@ -42,7 +42,6 @@ from .messages import (
     ScenarioRun,
     Status,
     StepRun,
-    feature_uri,
     worse,
     write_stream,
 )
@@ -55,7 +54,6 @@ from .report import (
     SuiteReport,
     distribution_version,
     envelope_file_name,
-    normalise_tags,
     stream_file_name,
     write_envelope,
 )
@@ -103,59 +101,21 @@ def scenario_identity(node: pytest.Item) -> ScenarioIdentity | None:
     if scenario is None:
         return None
 
-    feature = getattr(scenario, "feature", None)
-    tags: set[str] = set(getattr(scenario, "tags", None) or ())
-    tags |= set(getattr(feature, "tags", None) or ())
-    rule = getattr(scenario, "rule", None)
-    if rule is not None:
-        tags |= set(getattr(rule, "tags", None) or ())
-    tags |= _examples_tags(node, scenario)
-
-    filename = str(getattr(feature, "filename", ""))
+    filename = str(getattr(getattr(scenario, "feature", None), "filename", ""))
     path = Path(filename)
-    relative = str(getattr(feature, "rel_filename", "") or path.name)
+    # Derived from where the file is, not from what pytest-bdd calls it, which two
+    # files can share: extensions/gherkin/errors.feature would arrive under the
+    # canonical errors.feature's uri.
+    uri = uri_for(path) if filename else None
+    if uri is None:
+        return None
 
     return ScenarioIdentity(
-        # Derived from where the file is, falling back to what pytest-bdd called
-        # it. pytest-bdd names a feature by its parent directory joined to its
-        # own name, which two files can share: an extension at
-        # extensions/gherkin/errors.feature arrives under exactly the uri
-        # the canonical errors.feature already occupies, and the payload carries
-        # one source per uri.
-        uri=uri_for(path) or feature_uri(relative),
+        uri=uri,
         path=path,
         name=str(getattr(scenario, "name", "")),
         example=_example_of(node),
-        tags=normalise_tags(tags),
     )
-
-
-def _examples_tags(node: pytest.Item, scenario: object) -> set[str]:
-    """The tags of the Examples block *this row* came from.
-
-    Gherkin allows an Examples block to carry its own tags, so two rows of one
-    Scenario Outline can differ in which capability gates them. Those tags are
-    not on the scenario, the feature or the rule, so a stream built from those
-    three alone would show a row the capability gate skipped as carrying no
-    capability at all -- and the envelope's declaration would then not explain
-    the skip, which is the one derivation the format asks a consumer to make.
-
-    Resolved by intersecting the tags the scenario's Examples blocks declare with
-    the markers pytest actually put on this node: pytest-bdd attaches an Examples
-    block's tags as marks on that block's parameter sets, so the intersection
-    names this row's blocks without having to work out which block a row came
-    from, and admits nothing that is not a Gherkin tag of this scenario.
-
-    No canonical feature file uses per-Examples tags today, so this is latent --
-    but it is latent in the direction of under-reporting a skip, which is the one
-    failure mode the format exists to rule out.
-    """
-    declared: set[str] = set()
-    for examples in getattr(scenario, "examples", None) or ():
-        declared |= set(getattr(examples, "tags", None) or ())
-    if not declared:
-        return set()
-    return declared & {marker.name for marker in node.iter_markers()}
 
 
 def _example_of(node: pytest.Item) -> tuple[tuple[str, str], ...]:

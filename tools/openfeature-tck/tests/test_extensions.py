@@ -49,7 +49,6 @@ from openfeature.contrib.tools.tck.extensions import (
     EXTENSIONS_URI_PREFIX,
     extension_root,
     is_canonical,
-    is_canonical_uri,
     uri_for,
 )
 
@@ -429,7 +428,6 @@ def test_the_two_prefixes_are_the_ones_appendix_f_names() -> None:
 def test_the_canonical_assets_keep_the_reserved_prefix() -> None:
     canonical = CANONICAL_ROOT / CANONICAL_FEATURE
     assert uri_for(canonical) == f"{CANONICAL_DIRECTORY}/{CANONICAL_FEATURE}"
-    assert is_canonical_uri(f"{CANONICAL_DIRECTORY}/{CANONICAL_FEATURE}")
 
 
 def test_an_extension_keeps_its_layout_below_the_extensions_prefix(
@@ -449,9 +447,6 @@ def test_an_extension_keeps_its_layout_below_the_extensions_prefix(
     )
     assert (
         uri_for(root / "a" / "b" / "vendor.feature") == "extensions/a/b/vendor.feature"
-    )
-    assert not is_canonical_uri(
-        f"{EXTENSIONS_URI_PREFIX}/{CANONICAL_DIRECTORY}/{CANONICAL_FEATURE}"
     )
 
 

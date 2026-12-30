@@ -63,7 +63,6 @@ from openfeature.contrib.tools.tck.messages import (
     StepRun,
     _Pickle,
     _step_runs,
-    feature_uri,
 )
 from openfeature.contrib.tools.tck.report import (
     REPORT_DIR_ENV,
@@ -111,7 +110,7 @@ CANONICAL_ROOT = _canonical_root()
 DEVIATION_ISSUE = "https://github.com/open-feature/python-sdk-contrib/issues/1"
 
 SCHEMA = Path(__file__).parent / "conformance-report.schema.json"
-"""A copy of the schema as open-feature/spec#425 has it at 9e9658cb. Read it from
+"""A copy of the schema as open-feature/spec#425 has it at 449489b4. Read it from
 the spec submodule instead once that is released."""
 
 # How Cucumber orders its statuses. A test case is as bad as its worst step, and
@@ -418,12 +417,11 @@ def _config(**overrides: typing.Any) -> TckConfig:
     return TckConfig(**settings)
 
 
-def _identity(*tags: str, name: str = "a scenario") -> ScenarioIdentity:
+def _identity(name: str = "a scenario") -> ScenarioIdentity:
     return ScenarioIdentity(
         uri=f"{CANONICAL_DIRECTORY}/events.feature",
         path=CANONICAL_ROOT / "events.feature",
         name=name,
-        tags=tags,
     )
 
 
@@ -984,7 +982,7 @@ def test_a_verdict_no_step_accounts_for_reaches_the_stream_anyway() -> None:
 def test_a_gated_skip_is_skipped_for_every_step() -> None:
     """The gate stops a scenario in setup, so no step of it ran."""
     run = scenario_run(
-        _identity("@stale"),
+        _identity(),
         [_phase("skipped", when="setup", message="provider does not declare @stale")],
         [],
     )
@@ -1078,21 +1076,6 @@ def test_a_suite_name_cannot_write_outside_its_directory(
     """Suite names are chosen to read well in a failure message, not to be paths."""
     assert envelope_file_name(suite_name) == f"{expected}.json"
     assert stream_file_name(suite_name) == f"{expected}.ndjson"
-
-
-def test_a_feature_uri_is_slash_separated_on_every_platform() -> None:
-    """The same string has to appear in the source, the document and the pickles.
-
-    pytest-bdd builds it with ``os.path.join``, so on Windows it arrives
-    backslash-separated -- and a report emitted there would otherwise not be
-    comparable with one emitted on Linux.
-    """
-    assert feature_uri(f"{CANONICAL_DIRECTORY}/errors.feature") == (
-        f"{CANONICAL_DIRECTORY}/errors.feature"
-    )
-    assert feature_uri(os.path.join(CANONICAL_DIRECTORY, "errors.feature")) == (
-        f"{CANONICAL_DIRECTORY}/errors.feature"
-    )
 
 
 # -- classifying one phase ---------------------------------------------------

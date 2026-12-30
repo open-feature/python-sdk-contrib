@@ -37,7 +37,6 @@ __all__ = [
     "extension_root",
     "feature_paths",
     "is_canonical",
-    "is_canonical_uri",
     "noted_extensions",
     "unloadable_extensions",
     "uri_for",
@@ -221,15 +220,6 @@ def is_canonical(path: Path) -> bool:
     """Whether a feature file is one of the packaged canonical ones."""
     canonical = canonical_root()
     return canonical is not None and _resolve(path).is_relative_to(canonical)
-
-
-def is_canonical_uri(uri: str) -> bool:
-    """Whether a uri names a canonical feature file.
-
-    Derived from the uri rather than carried beside it, so there is no second
-    fact to disagree with the first.
-    """
-    return uri.startswith(f"{CANONICAL_DIRECTORY}/")
 
 
 def uri_for(path: Path) -> str | None:
