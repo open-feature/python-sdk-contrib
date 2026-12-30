@@ -248,7 +248,7 @@ tck [flagd-rpc]
   own tests: PASSED
   backend control: http
   claimed: @events @object @stale
-  not claimed: @caching, @lifecycle (a MUST behind it: …), …
+  not claimed: @configuration-change, @disabled-flags, …, @lifecycle (a MUST behind it: …), …
   not expressible in Python: (none)
 ```
 
@@ -257,11 +257,14 @@ tck [flagd-rpc]
   that lets such a run pass: run one scenario to debug it, and read a red result. The check cannot see
   a module that is never collected: one that skips itself with `pytest.skip(allow_module_level=True)`,
   or one `collect_ignore` names.
-- **A failure stays a failure.** An `xfail` marker on a canonical scenario, a failing hook or
-  teardown, and an attempt `pytest-rerunfailures` retried all fail the run.
+- **A failure stays a failure.** A failing hook or teardown, an attempt a retry plugin repeated
+  (`pytest-rerunfailures`, `pytest-retry`, `flaky`) and an `xfail` marker on a scenario that fails,
+  one of yours included, all fail the run.
 - **No result is not a pass.** A backend or `tck_config` that cannot be set up, scenarios that cannot
-  be read, or assets not checked against their pin print `NO RESULT` and fail the command. A reserved
-  or unknown tag, or a claimable capability that no scenario carries, stops the session at collection.
+  be read, assets not checked against their pin or an interrupted run print `NO RESULT` and fail the
+  command. A configuration that cannot be set up leaves its own suite without a result, not the
+  others. A reserved or unknown tag, or a claimable capability that no scenario carries, stops the
+  session at collection.
 
 ## Running it
 
@@ -395,15 +398,19 @@ because `POST /reset` restores flag state and says nothing about what is being s
 a step in your `conftest.py` with the wording of a canonical one would take its place. A canonical
 scenario that resolves a step to anything but the TCK's own definition fails.
 
-**A broken file of yours does not stop ours.** `feature_paths()` leaves out an extension file that does
-not load, so the canonical scenarios still run, and the suite's own tests fail, naming the file.
+**A file of yours that does not parse does not stop ours.** `feature_paths()` leaves out an
+extension file that does not parse or has no scenarios, so the canonical scenarios still run, and the
+suite's own tests fail, naming the file. It checks no more than that: a Python error in your step
+definitions stops the run as any broken test module does.
 
-**Your scenarios cannot stand in for ours.** Canonical features are identified by their path under
-`gherkin/` and yours under `extensions/`, and `extensions.py` refuses a file of yours under the
-reserved prefix, or two that would share one uri. Both are reachable here, because pytest-bdd names a
-feature file by its parent directory joined to its own name — so `extensions/gherkin/errors.feature`
-would land on the canonical `errors.feature`'s uri, and a run could go green having asked the
-adopter's questions instead of the specification's.
+**Give each scenario in a file a name of its own.** Of two with the same name, pytest-bdd runs only
+the last, and nothing reports the other.
+
+**Your scenarios cannot stand in for ours.** A scenario is canonical only if its file is one of the
+packaged ones, and a file in your `extensions` folder is identified as `extensions/…`. pytest-bdd names
+a feature file by its parent directory joined to its own name, which would give
+`extensions/gherkin/errors.feature` the canonical file's uri, so the suite derives the uri from where
+the file is instead.
 
 ## Python-specific notes
 
@@ -437,7 +444,7 @@ sdist at build time. So adopting needs no submodule and contributing does:
 
 ```bash
 git submodule update --init tools/openfeature-tck/spec
-poe test   # syncs the assets first; 419 passed, 77 skipped, no Docker
+poe test   # syncs the assets first; 453 passed, 77 skipped, no Docker
 ```
 
 The copies under `src/` are gitignored, generated and carry a `DO-NOT-EDIT.txt`: a change goes to

@@ -235,8 +235,9 @@ class TckConfig:
     known_deviations: Sequence[KnownDeviation] = ()
     """Gaps this provider is known to have, with each one tracked somewhere.
 
-    An acknowledgement, not an excuse: the scenarios still fail and the results
-    payload still says so. See :class:`KnownDeviation`.
+    An acknowledgement, not an excuse: it changes no result. Each is printed
+    beside the results, explaining an unclaimed capability or a failing basic
+    scenario. See :class:`KnownDeviation`.
     """
 
     event_timeout: float = DEFAULT_EVENT_TIMEOUT
