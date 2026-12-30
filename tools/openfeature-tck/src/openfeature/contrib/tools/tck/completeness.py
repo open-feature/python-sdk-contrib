@@ -9,10 +9,10 @@ is not reported a second time.
 
 **A suite** is every test module sharing one ``TckConfig.name``. A module is
 looked at once it collected a canonical scenario, or ran an extension one against
-a ``tck_config``. Collected is what counts, so scenarios a ``conftest.py`` takes
-out afterwards are still missed. A module is not looked at if all of it was
-deselected, through ``-k``, ``-m`` or ``--deselect``, or if it never came to be
-collected: ``pytest.skip(allow_module_level=True)``, ``collect_ignore``.
+a ``tck_config``. Collected is what counts, so scenarios deselected or removed
+afterwards are missed, a whole module's included. A module is only not looked at
+if it never came to be collected: ``pytest.skip(allow_module_level=True)``,
+``collect_ignore``.
 
 **One name, one ``tck_config``.** Modules may share a definition, and are then one
 suite. Two definitions giving the same name would be read as one too, each
@@ -69,9 +69,10 @@ class CompletenessCheck:
     def __init__(self, config: pytest.Config) -> None:
         self._config = config
         self._items: list[tuple[pytest.Item, ScenarioKey]] = []
-        """Every canonical scenario collected, whatever happens to it afterwards."""
-        self._deselected: set[int] = set()
-        """``id()`` of the items deselected; pytest-xdist renames node ids."""
+        """Every canonical scenario collected, whatever happens to it afterwards.
+
+        Items rather than node ids, which pytest-xdist may still rename.
+        """
         self._from_workers: dict[str, ScenarioKey] = {}
         self._gate_skipped: set[str] = set()
         self._ran: set[str] = set()
@@ -107,16 +108,9 @@ class CompletenessCheck:
         if key is not None:
             self._items.append((item, key))
 
-    def pytest_deselected(self, items: list[pytest.Item]) -> None:
-        self._deselected.update(map(id, items))
-
     def _collected(self) -> dict[str, ScenarioKey]:
         """The canonical scenarios of this session, by the node id they end up with."""
-        return self._from_workers | {
-            item.nodeid: key
-            for item, key in self._items
-            if id(item) not in self._deselected
-        }
+        return self._from_workers | {item.nodeid: key for item, key in self._items}
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         if report.when == "call":

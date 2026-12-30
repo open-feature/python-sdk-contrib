@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -187,15 +188,28 @@ def pytest_collection_modifyitems(items):
     assert f"{_COUNT} of {_COUNT} canonical scenarios did not run" in run.output
 
 
-def test_a_module_deselected_as_a_whole_is_not_looked_at(tmp_path: Path) -> None:
-    """So that ``-k`` for a test of one's own does not fail on the TCK's."""
+def test_a_module_deselected_as_a_whole_is_missed(tmp_path: Path) -> None:
+    """``-k`` for a test of one's own leaves the whole suite out."""
     (tmp_path / "test_own.py").write_text(
         "def test_something_of_ones_own():\n    pass\n", encoding="utf-8"
     )
     run = _run(tmp_path, "-k", "something_of_ones_own")
 
-    assert run.code == 0, run.output
-    assert "did not run" not in run.output
+    assert run.code == 1, run.output
+    assert f"{_COUNT} of {_COUNT} canonical scenarios did not run" in run.output
+
+
+def test_one_of_two_suites_deselected_is_missed(tmp_path: Path) -> None:
+    """As ``--deselect tests/tck/test_in_process.py`` leaves only RPC to run."""
+    (tmp_path / "test_second.py").write_text(
+        _SUITE_MODULE.replace('"partial"', '"second"'), encoding="utf-8"
+    )
+    run = _run(tmp_path, "--deselect", "test_second.py")
+
+    assert run.code == 1, run.output
+    # Nothing of it ran, so no tck_config named the suite: the module does.
+    assert re.search(rf"tck \[\S*test_second\.py\]: {_COUNT} of {_COUNT}", run.output)
+    assert "tck [partial]" not in run.output
 
 
 def _two_suites(tmp_path: Path, *arguments: str) -> Run:

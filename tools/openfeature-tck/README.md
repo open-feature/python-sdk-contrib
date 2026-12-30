@@ -103,7 +103,7 @@ have taken. A backend-less one does not implement `ConnectionControl`, so `STALE
 
 | field | required | default | meaning |
 | --- | --- | --- | --- |
-| `name` | yes | — | names the suite in test output and reports, and scopes its OpenFeature domain. Unique per configuration: modules sharing one `tck_config` are one suite, and two fixtures using the same name fail the run |
+| `name` | yes | — | names the suite in test output and reports, and scopes its OpenFeature domain. Unique per configuration: modules sharing one `tck_config` are one suite, and two fixtures using the same name fail the run. A shared `tck_config` must return the same configuration to every module |
 | `control` | yes | — | the `BackendControl` the scenarios drive the backend through |
 | `new_provider` | yes | — | builds the provider under test, configured but uninitialised. Called **once per scenario**, because the mapped ports do not exist until the stack is up |
 | `new_unavailable_provider` | no | `None` | builds a provider pointed at a closed port, for the initialisation-failure scenarios. Needed only if `capabilities` includes `UNAVAILABLE_INIT`; give it a short connection deadline. The suite does not wait for it at registration, so the scenario's `within` bound measures the failure; await the error event before evaluating |
@@ -243,8 +243,8 @@ conformance suite carries failures by design. Both adoptions here do exactly tha
 without being an error to pytest. A skip from the capability gate counts, since the scenario was asked
 and says why not; your extension scenarios neither count nor close a gap. To work on one scenario, set
 `TCK_PARTIAL=1`, which lists what was left out without failing the run. The check cannot see a module
-that is left out as a whole: one all of whose scenarios `-k`, `-m` or `--deselect` deselect, one that
-skips itself with `pytest.skip(allow_module_level=True)`, or one `collect_ignore` names.
+that is never collected: one that skips itself with `pytest.skip(allow_module_level=True)`, or one
+`collect_ignore` names.
 
 In this repository CI also runs every provider's suite, outside the default build, as a job of its
 own named `<provider> / tck`. A provider is picked up by having a `tests/tck` folder, and its job only
