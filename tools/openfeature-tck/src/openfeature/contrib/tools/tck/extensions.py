@@ -31,6 +31,8 @@ import re
 import typing
 from pathlib import Path
 
+from pytest_bdd.feature import get_feature
+
 __all__ = [
     "CANONICAL_DIRECTORY",
     "EXTENSIONS_DIRECTORY",
@@ -43,6 +45,7 @@ __all__ = [
     "is_canonical",
     "is_canonical_uri",
     "reserved_prefix_problem",
+    "unloadable_extensions",
     "uri_collisions",
     "uri_for",
 ]
@@ -101,14 +104,22 @@ def _canonical_path() -> str:
     return str(importlib.resources.files(_PACKAGE) / CANONICAL_DIRECTORY)
 
 
-def feature_paths() -> tuple[str, ...]:
-    """Return every feature directory this adoption should run.
+_UNLOADABLE: dict[Path, dict[Path, str]] = {}
+"""The extension files that do not load, by the module that asked for them."""
 
-    The canonical set, always, and an ``extensions`` directory beside the
-    calling module if there is one. Hand the result to pytest-bdd's
-    ``scenarios()``::
+
+def feature_paths() -> tuple[str, ...]:
+    """Return everything this adoption should run.
+
+    The canonical set, always, and every feature file of an ``extensions``
+    directory beside the calling module, if there is one. Hand the result to
+    pytest-bdd's ``scenarios()``::
 
         scenarios(*feature_paths())
+
+    An extension file that does not load is left out of the result, so that it
+    cannot stop the canonical scenarios, and is noted: it fails the suite's own
+    tests. See :func:`unloadable_extensions`.
 
     The calling module is located from the caller's frame, which is how
     pytest-bdd locates it for ``scenarios()`` itself, so the two agree about
@@ -117,12 +128,33 @@ def feature_paths() -> tuple[str, ...]:
     with no ``__file__`` gets the canonical set alone.
     """
     paths = [_canonical_path()]
-    directory = _caller_directory()
-    if directory is not None:
-        extensions = extension_root(directory)
+    module = _caller_file()
+    if module is not None:
+        extensions = extension_root(module.parent)
         if extensions is not None:
-            paths.append(str(extensions))
+            paths += _loadable(module, extensions)
     return tuple(paths)
+
+
+def unloadable_extensions(module: Path) -> dict[Path, str]:
+    """The extension files a test module asked for that do not load, and why."""
+    return dict(_UNLOADABLE.get(_resolve(module), {}))
+
+
+def _loadable(module: Path, extensions: Path) -> list[str]:
+    """The feature files under ``extensions`` that parse, noting the others."""
+    found = sorted(extensions.rglob("*.feature"))
+    reasons = {path: _why_unloadable(path) for path in found}
+    _UNLOADABLE[module] = {path: why for path, why in reasons.items() if why}
+    return [str(path) for path, why in reasons.items() if not why]
+
+
+def _why_unloadable(path: Path) -> str | None:
+    try:
+        get_feature(str(path.parent), path.name)
+    except Exception as error:  # whatever it is, it is this file's
+        return " ".join(str(error).split())[:300] or type(error).__name__
+    return None
 
 
 def extension_root(module_directory: Path) -> Path | None:
@@ -271,8 +303,8 @@ def collision_problem(uri: str, paths: typing.Sequence[Path]) -> str:
     )
 
 
-def _caller_directory() -> Path | None:
-    """The directory of the module two frames up, if it has a file."""
+def _caller_file() -> Path | None:
+    """The file of the module two frames up, if it has one."""
     frame = inspect.currentframe()
     for _ in range(2):
         if frame is None:  # pragma: no cover - no Python frames to walk
@@ -283,7 +315,7 @@ def _caller_directory() -> Path | None:
     file_name: typing.Any = frame.f_globals.get("__file__")
     if not isinstance(file_name, str) or not file_name:
         return None
-    return _resolve(Path(file_name)).parent
+    return _resolve(Path(file_name))
 
 
 def _resolve(path: Path) -> Path:

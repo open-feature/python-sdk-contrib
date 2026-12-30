@@ -212,6 +212,22 @@ Feature: Mine
     assert "extensions/mine.feature: A rule of mine" in run.output
 
 
+@pytest.mark.parametrize("arguments", [(), ("--collect-only",)], ids=["run", "collect"])
+def test_an_extension_file_that_does_not_load_fails_the_own_tests_only(
+    tmp_path: Path, arguments: tuple[str, ...]
+) -> None:
+    broken = (
+        "Feature: Broken\n\n  Scenario: x\n    Given a stable provider\n    nonsense\n"
+    )
+    run = _run(tmp_path, *arguments, features={"broken.feature": broken})
+
+    assert run.code == 1, run.output
+    assert "extensions/broken.feature does not load" in run.output
+    if not arguments:
+        assert "conformance: PASSED" in run.output
+        assert "own tests: FAILED" in run.output
+
+
 def test_an_extension_gated_by_an_unclaimed_capability_is_listed(
     tmp_path: Path,
 ) -> None:

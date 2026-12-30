@@ -232,7 +232,7 @@ gives two results, and the command fails when either does:
 | Result | Fails when |
 | --- | --- |
 | **conformance** | a basic scenario, or one whose capabilities are all claimed, failed or did not run; or a claimed capability had no canonical scenario that ran |
-| **own tests** | an extension scenario failed, or has an undefined step |
+| **own tests** | an extension scenario failed or has an undefined step, or an extension file does not load |
 
 The results are printed for every suite, passing or not, with the backend control and the
 capabilities claimed, not claimed — marking those with a `MUST` of the specification behind them — and
@@ -387,6 +387,9 @@ because `POST /reset` restores flag state and says nothing about what is being s
 **Your steps cannot replace ours.** pytest-bdd takes the matching definition closest to the test, so
 a step in your `conftest.py` with the wording of a canonical one would take its place. A canonical
 scenario that resolves a step to anything but the TCK's own definition fails.
+
+**A broken file of yours does not stop ours.** `feature_paths()` leaves out an extension file that does
+not load, so the canonical scenarios still run, and the suite's own tests fail, naming the file.
 
 **Your scenarios cannot stand in for ours.** Canonical features are identified by their path under
 `gherkin/` and yours under `extensions/`, and `extensions.py` refuses a file of yours under the

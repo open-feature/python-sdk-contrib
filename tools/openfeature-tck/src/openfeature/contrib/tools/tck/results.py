@@ -15,6 +15,10 @@ if it never came to be collected: ``pytest.skip(allow_module_level=True)``,
 suite. Two definitions giving the same name would be read as one too, each
 filling the other's gaps, so that gives no result.
 
+**An extension file that does not load** was left out by
+:func:`~.extensions.feature_paths`, and fails the own tests of the suite whose
+module asked for it, in a ``--collect-only`` run too.
+
 **No result** is given, and the command fails, when a run cannot be trusted or
 never got going: the backend or ``tck_config`` could not be set up, or the
 canonical scenarios cannot be read.
@@ -37,7 +41,7 @@ from .canonical import ScenarioKey, canonical_capabilities, describe
 from .capability import Capability
 from .config import KnownDeviation, TckConfig
 from .control import backend_type_of
-from .extensions import is_canonical, uri_for
+from .extensions import is_canonical, unloadable_extensions, uri_for
 from .verdict import MUST_BEHIND, Outcome, Phase, Verdict, judge, outcome_of
 
 __all__ = ["PLUGIN_NAME", "ResultsPlugin"]
@@ -130,6 +134,8 @@ class ResultsPlugin:
         self._definitions: list[tuple[object, str]] = []
         """Each ``tck_config`` value set up in this process, and its definition."""
         self._no_result: list[str] = []
+        self._unloadable: dict[str, str] = {}
+        """What an extension file that does not load says, by module and file."""
         self._report: list[tuple[str, dict[str, bool]]] = []
 
     def bind(self, node_id: str, config: TckConfig) -> None:
@@ -164,8 +170,12 @@ class ResultsPlugin:
 
     def pytest_itemcollected(self, item: pytest.Item) -> None:
         described = _scenario_of(item)
-        if described is not None:
-            self._items.append((item, *described))
+        if described is None:
+            return
+        self._items.append((item, *described))
+        for path, why in unloadable_extensions(item.path).items():
+            label = f"{uri_for(path)} does not load: {why}"
+            self._unloadable[label] = _module(item.nodeid)
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         self._phases.setdefault(report.nodeid, []).append(
@@ -182,7 +192,8 @@ class ResultsPlugin:
         seen = getattr(node, "workeroutput", {}).get(_WORKER_OUTPUT)
         if seen is None:
             return
-        collected, gated, suites, claims, no_result = seen
+        collected, gated, suites, claims, no_result, unloadable = seen
+        self._unloadable.update(unloadable)
         for node_id, (canonical, (uri, name, row)) in collected.items():
             self._from_workers[node_id] = (
                 canonical,
@@ -210,12 +221,19 @@ class ResultsPlugin:
                     for name, c in self._claims.items()
                 },
                 self._no_result,
+                self._unloadable,
             )
             return
         if session.exitstatus not in _CHECKABLE_EXITS or any(
             session.config.getoption(option, False)
-            for option in ("collectonly", "setuponly", "setupplan")
+            for option in ("setuponly", "setupplan")
         ):
+            return
+        if session.config.getoption("collectonly", False):
+            # Nothing ran, so there is nothing to judge but whether it all loads.
+            for label in sorted(self._unloadable):
+                self._say(f"tck: {label}", red=True)
+                session.exitstatus = pytest.ExitCode.TESTS_FAILED
             return
         if not self._report_results() and session.exitstatus in _PASSING_EXITS:
             session.exitstatus = pytest.ExitCode.TESTS_FAILED
@@ -312,7 +330,12 @@ class ResultsPlugin:
         claims = self._claims.get(name)
         claimed = frozenset[Capability]() if claims is None else claims.capabilities
         canonical: dict[ScenarioKey, Outcome] = {}
-        own: dict[str, Outcome] = {}
+        modules = {_module(node_id) for node_id, _, _ in members}
+        own: dict[str, Outcome] = {
+            label: Outcome.FAILED
+            for label, module in self._unloadable.items()
+            if module in modules
+        }
         own_not_claimed: set[str] = set()
         for node_id, is_canonical_scenario, key in members:
             result = outcome_of(self._phases.get(node_id, []), node_id in self._gated)
