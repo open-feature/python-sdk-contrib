@@ -91,6 +91,22 @@ def _run(
     return Run(code=result.returncode, output=result.stdout + result.stderr)
 
 
+def test_assets_left_by_an_unpinned_sync_give_no_result(tmp_path: Path) -> None:
+    """The variable is gone; the marker the sync wrote is not."""
+    conftest = """\
+from pathlib import Path
+
+from openfeature.contrib.tools.tck import results
+
+results._UNPINNED_MARKER = Path(__file__).parent / "UNPINNED"
+"""
+    (tmp_path / "UNPINNED").write_text("unpinned", encoding="utf-8")
+    run = _run(tmp_path, conftest=conftest)
+
+    assert run.code == 1, run.output
+    assert "tck: NO RESULT" in run.output
+
+
 def test_unpinned_assets_give_no_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

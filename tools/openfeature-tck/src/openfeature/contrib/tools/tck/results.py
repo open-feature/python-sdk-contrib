@@ -71,6 +71,10 @@ _WORKER_OUTPUT = "openfeature_tck_results"
 _UNPINNED_ENV = "OPENFEATURE_TCK_SPEC_UNPINNED"
 """What has the asset sync copy from the spec checkout whatever the pin says."""
 
+_UNPINNED_MARKER = Path(__file__).parent / "UNPINNED"
+"""What such a sync leaves beside the assets, so that a later run without the
+variable still knows."""
+
 _MAX_LISTED = 10
 """How many scenarios a list names before summarising."""
 
@@ -365,10 +369,11 @@ class ResultsPlugin:
                 self._without_result("no canonical scenario can be found to check")
         for problem in self._shared_names():
             self._without_result(problem)
-        if os.environ.get(_UNPINNED_ENV):
+        if os.environ.get(_UNPINNED_ENV) or _UNPINNED_MARKER.exists():
             self._without_result(
-                f"{_UNPINNED_ENV} is set, so the assets are not checked against "
-                f"the spec revision they are pinned to"
+                f"the assets were synced with {_UNPINNED_ENV} set, so they are not "
+                f"checked against the spec revision they are pinned to; sync "
+                f"again without it"
             )
 
         passed = True

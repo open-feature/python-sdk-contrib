@@ -18,7 +18,14 @@ from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 # the single definition of what gets copied where -- would not be importable.
 sys.path.insert(0, str(Path(__file__).parent))
 
-from hatch_build_sync import FILES, PACKAGE_REL, SPEC_ASSETS, TREES, sync
+from hatch_build_sync import (
+    FILES,
+    PACKAGE_REL,
+    SPEC_ASSETS,
+    TREES,
+    UNPINNED_MARKER,
+    sync,
+)
 
 
 class SpecAssetsCopyHook(BuildHookInterface):
@@ -41,6 +48,11 @@ class SpecAssetsCopyHook(BuildHookInterface):
                 "`git submodule update --init tools/openfeature-tck/spec`."
             )
             raise FileNotFoundError(msg)
+
+        # Assets copied unpinned keep saying so in what is built from them.
+        marker = root / PACKAGE_REL / UNPINNED_MARKER
+        if marker.exists():
+            copies.append(marker)
 
         # Force-include the gitignored copies into both sdist and wheel.
         force = build_data.setdefault("force_include", {})

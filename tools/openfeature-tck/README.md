@@ -447,7 +447,7 @@ reported numbers identical to the run before it. So the sync checks the submodul
 revision before copying and `poe test` depends on it: **the suite cannot run without a fresh sync,
 and a sync cannot succeed against any revision but the pinned one.**
 `OPENFEATURE_TCK_SPEC_UNPINNED=1` copies from the working tree anyway, while drafting a change to the
-assets, and a run with it set gives no result.
+assets. Runs on those copies give no result until a sync without the variable replaces them.
 
 **A check that cannot run fails rather than skipping**, which is [Appendix F][appendix-f]'s
 run-integrity rule: the environments where the pin is unreadable are the ones where a rebase leaves

@@ -75,6 +75,8 @@ artifacts = [
     "src/openfeature/contrib/tools/tck/gherkin/",
     "src/openfeature/contrib/tools/tck/flag_data/",
     "src/openfeature/contrib/tools/tck/control-api.yaml",
+    # Present only when the assets above were copied unpinned.
+    "src/openfeature/contrib/tools/tck/UNPINNED",
 ]
 
 [tool.hatch.build.hooks.custom]

@@ -29,6 +29,11 @@ SPEC_ASSETS = (SPEC_ROOT / "specification/assets/provider-tck").resolve()
 PACKAGE_REL = Path("src/openfeature/contrib/tools/tck")
 DEST_BASE = ROOT / PACKAGE_REL
 
+UNPINNED_MARKER = "UNPINNED"
+"""Written beside the assets when they were copied unpinned, and removed by a
+pinned sync. A run reads it, so that it gives no result whether or not
+:data:`UNPINNED_ENV` is still set."""
+
 UNPINNED_ENV = "OPENFEATURE_TCK_SPEC_UNPINNED"
 """Set to run against whatever is checked out in the submodule, pin or no pin.
 
@@ -266,6 +271,15 @@ def sync() -> None:
         if dest.exists():
             dest.unlink()
         shutil.copy2(SPEC_ASSETS / src_name, dest)
+
+    marker = DEST_BASE / UNPINNED_MARKER
+    if os.environ.get(UNPINNED_ENV):
+        marker.write_text(
+            f"The assets beside this file were copied with {UNPINNED_ENV} set.\n",
+            encoding="utf-8",
+        )
+    else:
+        marker.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

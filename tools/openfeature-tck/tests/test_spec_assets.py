@@ -33,6 +33,8 @@ from hatch_build_sync import (
     pinned_revision,
 )
 
+from openfeature.contrib.tools.tck import results
+
 PIN = "1111111111111111111111111111111111111111"
 OTHER = "2222222222222222222222222222222222222222"
 
@@ -331,4 +333,27 @@ def test_the_escape_hatch_says_which_revision_it_used(
     assert not git.updated
     assert [call[0] for call in git.calls] == ["rev-parse"], (
         "the pin is not consulted, which is the whole of what the flag does"
+    )
+
+
+def test_an_unpinned_sync_is_remembered_until_a_pinned_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The run has to know even when the variable is gone by then."""
+    monkeypatch.setattr(hatch_build_sync, "DEST_BASE", tmp_path)
+    monkeypatch.setattr(hatch_build_sync, "checkout_pinned_spec", lambda: None)
+    marker = tmp_path / hatch_build_sync.UNPINNED_MARKER
+
+    monkeypatch.setenv(UNPINNED_ENV, "1")
+    hatch_build_sync.sync()
+    assert marker.is_file()
+
+    monkeypatch.delenv(UNPINNED_ENV)
+    hatch_build_sync.sync()
+    assert not marker.exists()
+
+
+def test_the_run_reads_the_marker_where_the_sync_writes_it() -> None:
+    assert results._UNPINNED_MARKER == (
+        hatch_build_sync.DEST_BASE / hatch_build_sync.UNPINNED_MARKER
     )
