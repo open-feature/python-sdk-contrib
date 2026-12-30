@@ -264,7 +264,8 @@ tck [flagd-rpc]
 - **No result is not a pass.** A backend or `tck_config` that cannot be set up, scenarios that cannot
   be read, assets not checked against their pin or an interrupted run print `NO RESULT` and fail the
   command. A configuration that cannot be set up leaves its own suite without a result, not the
-  others. A reserved or unknown tag, or a claimable capability that no scenario carries, stops the
+  others. A parametrised `tck_config` cannot be set up, so it gives `NO RESULT` too: write one fixture
+  per configuration, each in a module of its own. A reserved or unknown tag, or a claimable capability that no scenario carries, stops the
   session at collection.
 
 ## Running it
@@ -445,7 +446,7 @@ sdist at build time. So adopting needs no submodule and contributing does:
 
 ```bash
 git submodule update --init tools/openfeature-tck/spec
-poe test   # syncs the assets first; 453 passed, 77 skipped, no Docker
+poe test   # syncs the assets first; 463 passed, 77 skipped, no Docker
 ```
 
 The copies under `src/` are gitignored, generated and carry a `DO-NOT-EDIT.txt`: a change goes to

@@ -661,6 +661,26 @@ def test_a_module_of_own_scenarios_alone_belongs_to_its_suite(
     assert "conformance: PASSED" in result.stdout
 
 
+def test_a_parametrised_tck_config_gives_no_result(tmp_path: Path) -> None:
+    """What the README says, since nothing asks for the fixture at collection."""
+    module = _SUITE_MODULE.format(broken="none", claimed="", deviations="")
+    module = module.replace(
+        '@pytest.fixture(scope="session")\ndef tck_config():',
+        '@pytest.fixture(scope="session", params=["a", "b"])\ndef tck_config(request):',
+    )
+    assert "params=" in module
+    (tmp_path / "test_two.py").write_text(module, encoding="utf-8")
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 1, result.stdout
+    assert "tck: NO RESULT" in result.stdout
+
+
 def test_an_extension_gated_by_an_unclaimed_capability_is_listed(
     tmp_path: Path,
 ) -> None:
