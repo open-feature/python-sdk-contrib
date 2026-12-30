@@ -8,8 +8,10 @@ JSON lists come out, ``blocking`` and ``informing``, one for each matrix job in
 
 On a pull request a suite runs when a file in its provider's folder changed, or
 in a provider folder it depends on. Anything changed outside the provider and
-hook folders, documentation aside, runs every suite. So does everything that is
-not a pull request, and a pull request whose changes cannot be determined.
+hook folders, documentation aside, runs every suite. So does a change to a
+provider folder that is no longer there, since what used it cannot be told, and
+so does everything that is not a pull request, or a pull request whose changes
+cannot be determined.
 
 A ``.tck-blocking`` file in a provider with no ``tests/tck`` fails the script:
 the job it marks as blocking would not exist, and nothing else would say so.
@@ -106,6 +108,8 @@ def select(root: Path, changed: list[str] | None) -> list[Path]:
         parts = path.parts
         if len(parts) > 2 and parts[0] in _COMPONENT_ROOTS:
             if parts[0] == "providers":
+                if not (root / "providers" / parts[1]).is_dir():
+                    return found
                 touched.add(parts[1])
         elif not is_documentation(path):
             return found

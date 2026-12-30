@@ -93,6 +93,12 @@ class Selection(Case):
             [],
         )
 
+    def test_a_provider_that_is_gone_runs_every_suite(self) -> None:
+        """Deleted or renamed: what depended on it can no longer be read."""
+        self.assertEqual(
+            self.selected("providers/openfeature-provider-gone/src/x.py"), BOTH
+        )
+
     def test_a_file_beside_the_provider_folders_runs_every_suite(self) -> None:
         self.assertEqual(self.selected("providers/conftest.py"), BOTH)
 
@@ -223,6 +229,18 @@ class AgainstGit(Case):
 
         self.assertIn('"name":"flagd"', output)
         self.assertNotIn('"name":"ofrep"', output)
+
+    def test_a_renamed_provider_runs_every_suite(self) -> None:
+        self.git("init", "-q")
+        write(self.root, f"{PLAIN}/src/x.py", "content that git can follow\n" * 9)
+        base = self.commit()
+        (self.root / PLAIN).rename(self.root / "providers/openfeature-provider-new")
+        head = self.commit()
+
+        output = self.pull_request(base, head)
+
+        self.assertIn('"name":"flagd"', output)
+        self.assertIn('"name":"ofrep"', output)
 
     def test_a_file_moved_out_of_a_provider_still_counts_for_it(self) -> None:
         self.git("init", "-q")
