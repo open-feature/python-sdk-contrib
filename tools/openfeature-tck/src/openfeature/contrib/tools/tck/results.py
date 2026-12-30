@@ -34,6 +34,7 @@ from __future__ import annotations
 import inspect
 import os
 import typing
+import unittest
 from collections.abc import Generator, Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -132,6 +133,8 @@ class ResultsPlugin:
         """
         self._from_workers: dict[str, tuple[bool, ScenarioKey]] = {}
         self._phases: dict[str, list[Phase]] = {}
+        self._failed_attempts: set[str] = set()
+        """Nodes of which some attempt raised, reported or not."""
         self._gated: dict[str, str] = {}
         """Node to the reason the gate skipped it."""
         self._suites: dict[str, tuple[str, str]] = {}
@@ -183,6 +186,18 @@ class ResultsPlugin:
             label = f"{uri_for(path)} does not load: {why}"
             self._unloadable[label] = _module(item.nodeid)
 
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_runtest_makereport(
+        self, item: pytest.Item, call: pytest.CallInfo[None]
+    ) -> None:
+        """Note every attempt that raised, from what it raised.
+
+        The reports are not enough: a retry plugin may never log the attempt it
+        repeats, or log it as something else, and a hook may rewrite a report.
+        """
+        if call.excinfo is not None and not _not_run(call.excinfo):
+            self._failed_attempts.add(item.nodeid)
+
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         self._phases.setdefault(report.nodeid, []).append(
             Phase(
@@ -198,8 +213,9 @@ class ResultsPlugin:
         seen = getattr(node, "workeroutput", {}).get(_WORKER_OUTPUT)
         if seen is None:
             return
-        collected, gated, suites, claims, no_result, unloadable = seen
+        collected, gated, suites, claims, no_result, unloadable, failed = seen
         self._unloadable.update(unloadable)
+        self._failed_attempts.update(failed)
         for node_id, (canonical, (uri, name, row)) in collected.items():
             self._from_workers[node_id] = (
                 canonical,
@@ -228,6 +244,7 @@ class ResultsPlugin:
                 },
                 self._no_result,
                 self._unloadable,
+                list(self._failed_attempts),
             )
             return
         if session.exitstatus not in _CHECKABLE_EXITS or any(
@@ -349,7 +366,11 @@ class ResultsPlugin:
         }
         own_not_claimed: set[str] = set()
         for node_id, is_canonical_scenario, key in members:
-            result = outcome_of(self._phases.get(node_id, []), node_id in self._gated)
+            result = outcome_of(
+                self._phases.get(node_id, []),
+                node_id in self._gated,
+                node_id in self._failed_attempts,
+            )
             if is_canonical_scenario:
                 canonical[key] = _worst(result, canonical.get(key))
                 continue
@@ -450,6 +471,16 @@ def _worst(one: Outcome, other: Outcome | None) -> Outcome:
     if other is None:
         return one
     return min(one, other, key=_SEVERITY.index)
+
+
+def _not_run(excinfo: pytest.ExceptionInfo[BaseException]) -> bool:
+    """Whether an exception says the scenario was not run, rather than failed."""
+    if excinfo.errisinstance((pytest.skip.Exception, unittest.SkipTest)):
+        return True
+    # What `xfail(run=False)` raises.
+    return excinfo.errisinstance(pytest.xfail.Exception) and str(
+        excinfo.value
+    ).startswith("[NOTRUN]")
 
 
 def _definition(

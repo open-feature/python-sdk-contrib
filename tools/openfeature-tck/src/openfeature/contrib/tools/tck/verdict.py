@@ -57,14 +57,22 @@ class Phase:
     """The report carries ``wasxfail``."""
 
 
-def outcome_of(phases: Sequence[Phase], gated: bool) -> Outcome:
-    """Reduce everything reported about a scenario to what became of it.
+def outcome_of(
+    phases: Sequence[Phase], gated: bool, failed_attempt: bool = False
+) -> Outcome:
+    """Reduce everything known about a scenario to what became of it.
 
-    **A failure stays a failure.** Any failed phase -- a hook's included -- any
-    attempt a retry threw away, and an expected failure that did fail, make the
-    scenario failed, whatever was reported afterwards.
+    **A failure stays a failure.** An attempt that raised, whether or not it was
+    ever reported; any reported outcome other than passed or skipped, which is
+    how a failing hook and a retried attempt show; and an expected failure that
+    did fail: each makes the scenario failed, whatever was reported afterwards.
+
+    :param failed_attempt: some attempt of it raised, as seen where no retry and
+        no report rewrite can take it back.
     """
-    if any(phase.outcome in ("failed", "rerun") for phase in phases):
+    if failed_attempt or any(
+        phase.outcome not in ("passed", "skipped") for phase in phases
+    ):
         return Outcome.FAILED
     if any(
         phase.when == "call" and phase.outcome == "skipped" and phase.expected_failure

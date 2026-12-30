@@ -30,7 +30,7 @@ from openfeature.provider.in_memory_provider import InMemoryProvider
 
 
 class Provider(InMemoryProvider):
-    def resolve_{broken}_details(self, flag_key, default_value, context=None):
+    def resolve_{broken}_details(self, flag_key, default_value, evaluation_context=None):
         return FlagResolutionDetails(value=default_value)
 
 
@@ -302,3 +302,106 @@ def test_a_backend_that_never_starts_gives_no_result(
     assert result.returncode == 1, result.stdout
     assert "tck: NO RESULT" in result.stdout
     assert "conformance:" not in result.stdout
+
+
+# The provider answers structured values wrongly once, and rightly ever after, so
+# a retry of the one scenario asking for them passes.
+_FAILS_ONCE = """\
+
+
+class FailsOnce(Provider):
+    failed = False
+
+    def resolve_object_details(self, flag_key, default_value, evaluation_context=None):
+        if not FailsOnce.failed:
+            FailsOnce.failed = True
+            return FlagResolutionDetails(value=default_value)
+        return InMemoryProvider.resolve_object_details(
+            self, flag_key, default_value, evaluation_context
+        )
+"""
+
+_RETRIED = """\
+import pytest
+
+
+def pytest_itemcollected(item):
+    if item.name == "test_resolve_a_structured_value":
+        item.add_marker(pytest.mark.flaky({options}))
+"""
+
+_REWRITTEN = """\
+import pytest
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    report = yield
+    if report.outcome == "failed":
+        report.outcome, report.longrepr = "passed", None
+    return report
+"""
+
+_RETRY_PLUGINS = ("rerunfailures", "pytest-retry", "flaky")
+
+
+@pytest.mark.parametrize(
+    ("plugin", "options", "workers"),
+    [
+        ("rerunfailures", "reruns=1", ()),
+        ("pytest-retry", "retries=1", ()),
+        ("flaky", "max_runs=2", ()),
+        (None, None, ()),
+        (None, None, ("-n", "2")),
+    ],
+    ids=[
+        "rerunfailures",
+        "pytest-retry",
+        "flaky",
+        "report-rewritten",
+        "report-rewritten-in-a-worker",
+    ],
+)
+def test_a_failure_a_plugin_takes_back_stays_a_failure(
+    tmp_path: Path,
+    plugin: str | None,
+    options: str | None,
+    workers: tuple[str, ...],
+) -> None:
+    """pytest alone ends green: the retry passed, or the report says it did."""
+    module = _SUITE_MODULE.format(
+        broken="none", claimed="Capability.OBJECT", deviations=""
+    )
+    module = module.replace("lambda: Provider(", "lambda: FailsOnce(")
+    module = module.replace("\n\n@pytest.fixture", _FAILS_ONCE + "\n\n@pytest.fixture")
+    (tmp_path / "test_two.py").write_text(module, encoding="utf-8")
+    conftest = _REWRITTEN if options is None else _RETRIED.format(options=options)
+    (tmp_path / "conftest.py").write_text(conftest, encoding="utf-8")
+    disabled = [
+        argument
+        for name in _RETRY_PLUGINS
+        if name != plugin
+        for argument in ("-p", f"no:{name}")
+    ]
+    result = subprocess.run(  # noqa: S603
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            *disabled,
+            *workers,
+            str(tmp_path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    summary = [line for line in result.stdout.splitlines() if " passed" in line]
+    assert summary and " failed" not in summary[-1], result.stdout
+    assert result.returncode == 1, result.stdout
+    assert "conformance: FAILED" in result.stdout
+    assert "failed (1):" in result.stdout

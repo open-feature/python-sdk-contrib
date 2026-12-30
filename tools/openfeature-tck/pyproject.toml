@@ -48,6 +48,10 @@ dev = [
   "poethepoet>=0.37.0",
   # So the completeness check's work across pytest-xdist workers is tested.
   "pytest-xdist>=3.8.0,<4.0.0",
+  # So that a retried failure is shown to stay one, under each of them.
+  "pytest-rerunfailures>=16.0,<17.0",
+  "pytest-retry>=1.7.0,<2.0.0",
+  "flaky>=3.8.0,<4.0.0",
   # The `compose` extra, so the lazy import in compose.py is type-checked
   # against the real DockerCompose rather than waved through. Nothing in this
   # package's own tests starts a container -- the flagd adoption is what proves
@@ -81,6 +85,9 @@ artifacts = [
 # way the build hook does.
 [tool.pytest.ini_options]
 pythonpath = ["."]
+# The retry plugins are installed for the tests that run them in a session of
+# their own; here they would take over every test.
+addopts = "-p no:flaky -p no:pytest-retry -p no:rerunfailures"
 
 [tool.mypy]
 mypy_path = ["src", "."]
