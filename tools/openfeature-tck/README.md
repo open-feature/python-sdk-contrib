@@ -340,6 +340,10 @@ serve more than one answers it; `InProcessControl` has a single in-process flag 
 missing operation instead. The scenario after yours is taken back to the suite's own configuration,
 because `POST /reset` restores flag state and says nothing about what is being served.
 
+**Your steps cannot replace ours.** pytest-bdd takes the matching definition closest to the test, so
+a step in your `conftest.py` with the wording of a canonical one would take its place. A canonical
+scenario that resolves a step to anything but the TCK's own definition fails.
+
 **Your scenarios cannot stand in for ours.** Canonical features are identified by their path under
 `gherkin/` and yours under `extensions/`, and `extensions.py` refuses a file of yours under the
 reserved prefix, or two that would share one uri. Both are reachable here, because pytest-bdd names a

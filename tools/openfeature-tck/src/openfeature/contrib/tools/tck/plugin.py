@@ -15,10 +15,11 @@ It is also where the things a run must refuse to do quietly are checked: see
 from __future__ import annotations
 
 import typing
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 import pytest
+from pytest_bdd.parser import Feature, Step
 
 from openfeature import api
 
@@ -32,6 +33,9 @@ from .compose import ComposeBackend, RunningBackend, run_compose_backend
 from .config import TckConfig
 from .extensions import canonical_tags, is_canonical, uri_for
 from .state import TckState
+
+_STEP_MODULES = f"{__package__}.steps."
+"""Where the definitions of the canonical steps live."""
 
 # The step modules are registered as plugins in their own right, not merely
 # imported. pytest-bdd's decorators inject a generated fixture name into the
@@ -92,6 +96,34 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     ):
         if problem is not None:
             raise pytest.UsageError(problem)
+
+
+def pytest_bdd_before_step_call(
+    feature: Feature, step: Step, step_func: Callable[..., object]
+) -> None:
+    """Refuse a canonical step that resolved to a definition other than the TCK's.
+
+    pytest-bdd takes the matching definition closest to the test, so one in an
+    adopter's ``conftest.py`` silently replaces the canonical one, and the run
+    still looks canonical while asking something else. An extension scenario may
+    define whatever it likes.
+
+    Raised from this hook, before the step is called, so that it is reported as
+    that step's failure.
+    """
+    if not is_canonical(Path(feature.filename)):
+        return
+    module = step_func.__module__
+    if module.startswith(_STEP_MODULES):
+        return
+    msg = (
+        f"the canonical step {step.keyword} {step.name!r} resolved to "
+        f"{module}.{step_func.__qualname__} instead of the TCK's own definition. "
+        f"A step of yours matches the same text, and pytest-bdd takes the "
+        f"definition closest to the test. Give yours different wording: the "
+        f"canonical steps are not an adopter's to redefine"
+    )
+    raise AssertionError(msg)
 
 
 def unknown_tag_problem(canonical: Iterable[str]) -> str | None:
