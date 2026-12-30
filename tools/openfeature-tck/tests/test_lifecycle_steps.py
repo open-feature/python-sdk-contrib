@@ -239,6 +239,26 @@ def test_a_lifecycle_raise_is_reported_even_after_a_clean_evaluation(
         no_exception_should_have_been_thrown(state)
 
 
+def test_an_earlier_evaluations_raise_is_kept(state: TckState) -> None:
+    """A later evaluation that goes fine does not answer for the one that raised."""
+    client = state.require_client()
+    working = client.get_boolean_details
+
+    def raising(*_arguments: object) -> None:
+        msg = "boom"
+        raise RuntimeError(msg)
+
+    a_flag_with_key_and_default(state, "Boolean", "boolean-flag", "false")
+    client.get_boolean_details = raising  # type: ignore[assignment]
+    the_flag_was_evaluated_with_details(state)
+    client.get_boolean_details = working  # type: ignore[method-assign]
+    the_flag_was_evaluated_with_details(state)
+
+    the_resolved_value_should_be(state, "true")
+    with pytest.raises(AssertionError, match="the evaluation raised RuntimeError"):
+        no_exception_should_have_been_thrown(state)
+
+
 def test_the_no_exception_step_needs_something_to_have_been_called(
     state: TckState,
 ) -> None:

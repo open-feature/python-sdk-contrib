@@ -51,7 +51,7 @@ class EvaluationRecord:
     it rather than reading it as empty.
     """
     raised: BaseException | None = None
-    """The exception the call raised, if any.
+    """The exception this call raised, or else an earlier evaluation's, if any.
 
     In Python an errored evaluation returns the code default in the details
     rather than raising, so this stays ``None`` on the error paths the suite

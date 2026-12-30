@@ -177,6 +177,12 @@ def the_flag_was_evaluated_with_details(tck_state: TckState) -> None:
         record.error_message = details.error_message
         record.flag_metadata = details.flag_metadata
 
+    # An earlier evaluation's exception outlives it, as in the Java suite: "no
+    # exception should have been thrown" is about the scenario, and a later
+    # evaluation that went fine is no answer to it.
+    if record.raised is None and tck_state.last is not None:
+        record.raised = tck_state.last.raised
+
     tck_state.last = record
 
 
