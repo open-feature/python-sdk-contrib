@@ -1,6 +1,7 @@
 """flagd-testbed's ``config.feature``: option defaults, environment variables and precedence.
 
-It builds a ``Config`` and reads it back, so it needs no backend.
+It builds a ``Config`` and reads it back, so it needs no backend, and runs in the
+default build rather than with the extensions beside it (``@ext-config``).
 """
 
 from __future__ import annotations
@@ -18,7 +19,10 @@ UNSUPPORTED_TAGS = {"targetURI": "target URI", "unixsocket": "unix sockets"}
 """Example tags for options this provider does not have, with what they name."""
 
 scenarios(
-    str(Path(__file__).parents[1] / "openfeature/test-harness/gherkin/config.feature")
+    str(
+        Path(__file__).parents[1]
+        / "openfeature/test-harness/tck-extensions/config.feature"
+    )
 )
 
 

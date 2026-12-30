@@ -45,6 +45,10 @@ from tests.tck.suite import (
 
 EXTENSIONS = TESTBED / "tck-extensions"
 
+CONFIG_TAG = "@ext-config"
+"""The extension feature that needs no backend and has steps of its own:
+``tests/test_config_feature.py`` runs it in the default build."""
+
 
 def pytest_configure(config: pytest.Config) -> None:
     """Copy flagd-testbed's TCK extensions to ``extensions/`` beside the suites.
@@ -61,8 +65,11 @@ def pytest_configure(config: pytest.Config) -> None:
     target.mkdir()
     tags: set[str] = set()
     for feature in EXTENSIONS.glob("*.feature"):
+        text = feature.read_text(encoding="utf-8")
+        if CONFIG_TAG in text.partition("Feature:")[0].split():
+            continue
         shutil.copy(feature, target)
-        for line in feature.read_text(encoding="utf-8").splitlines():
+        for line in text.splitlines():
             if line.strip().startswith("@"):
                 tags.update(re.findall(r"@([\w-]+)", line))
     for tag in sorted(tags):
