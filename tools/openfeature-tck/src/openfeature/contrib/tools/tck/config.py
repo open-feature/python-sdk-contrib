@@ -245,6 +245,9 @@ class TckConfig:
     ready_timeout: float = DEFAULT_READY_TIMEOUT
     """Seconds to wait for a provider to reach ``READY`` during initialisation.
 
+    Also how long ``the client should be in … state`` waits for the state it
+    names.
+
     Also the longest the suite waits on a direct ``shutdown`` or ``initialize``
     call before giving up on it and recording the wait as a failure, so that a
     provider whose shutdown hangs on a backend that is gone fails its scenario

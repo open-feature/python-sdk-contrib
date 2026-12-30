@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 from pytest_bdd import given, parsers, then, when
 
 from openfeature.event import ProviderEvent
@@ -37,6 +39,10 @@ _STATUS_BY_NAME: dict[str, ProviderStatus] = {
     "stale": ProviderStatus.STALE,
     "error": ProviderStatus.ERROR,
 }
+
+
+_STATUS_POLL_INTERVAL = 0.05
+"""Seconds between reads of the client's provider status."""
 
 
 def _event(name: str) -> ProviderEvent:
@@ -195,14 +201,21 @@ def the_connection_is_restored(tck_state: TckState) -> None:
 
 @then(parsers.re(r"^the client should be in (?P<name>ready|stale|error) state$"))
 def the_client_should_be_in_state(tck_state: TckState, name: str) -> None:
-    """Assert the provider status the client reports.
+    """Assert the provider status the client reports, within the ready timeout.
 
-    No polling: the SDK writes provider status before running handlers, so if the
-    event this follows arrived, the status is already current.
+    The SDK writes the status before running handlers, so an awaited event has
+    normally set it already. Polled all the same, as the Java suite does: a
+    provider may have moved on since that event, ready and briefly stale, and is
+    still in the expected state if it gets back to it.
     """
     client = tck_state.require_client()
     expected = _STATUS_BY_NAME[name]
-    actual = client.get_provider_status()
-    if actual != expected:
-        msg = f"client reports status {actual}, expected {expected}"
-        raise AssertionError(msg)
+    timeout = tck_state.config.ready_timeout
+    deadline = time.monotonic() + timeout
+    while (actual := client.get_provider_status()) != expected:
+        if time.monotonic() >= deadline:
+            msg = (
+                f"client reports status {actual}, expected {expected} within {timeout}s"
+            )
+            raise AssertionError(msg)
+        time.sleep(_STATUS_POLL_INTERVAL)

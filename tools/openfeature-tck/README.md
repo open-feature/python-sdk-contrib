@@ -112,7 +112,7 @@ have taken. A backend-less one does not implement `ConnectionControl`, so `STALE
 | `exclude_tags` | no | `()` | adopter tags whose **extension** scenarios are skipped, naming the tag in the reason. Wins over `include_tags` |
 | `known_deviations` | no | `()` | gaps the provider is known to have |
 | `event_timeout` | no | `12.0` | seconds to wait for a provider event |
-| `ready_timeout` | no | `30.0` | seconds to wait for `READY`, and the longest a direct `shutdown`/`initialize` is given before the wait is recorded as a failure. Also how long the end of a scenario waits for the replaced provider to shut down, warning if it does not |
+| `ready_timeout` | no | `30.0` | seconds to wait for `READY`, and the longest a direct `shutdown`/`initialize` is given before the wait is recorded as a failure. Also how long `the client should be in … state` waits for that state, and how long the end of a scenario waits for the replaced provider to shut down, warning if it does not |
 
 `event_timeout` is the knob that matters: set it comfortably above your provider's worst-case
 detection latency — a poller may need most of a poll interval — or the suite reports timeouts that
