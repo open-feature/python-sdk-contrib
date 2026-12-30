@@ -32,18 +32,13 @@ DEFAULT_READY_TIMEOUT = 30.0
 
 @dataclass(frozen=True)
 class KnownDeviation:
-    """A gap the provider is known to have, acknowledged rather than hidden.
+    """A defect the provider is known to have, shown beside the results.
 
-    **An entry says: this provider fails to do something it is required to do.**
-    Distinct from an undeclared capability, which is a *choice* the provider is
-    entitled to make. Appendix F's declaring rules say which of the two fits a
-    given gap, and when neither does -- a scenario failing because the backend
-    serves no fixture for it is not a provider defect and does not belong here.
-
-    It changes nothing about how the suite runs: the scenario still fails and the
-    results payload still reports it as failed. What this adds is the
-    acknowledgement, in the envelope, so a consumer can tell a known gap from a
-    surprise.
+    It explains one of two things, and names which: the capability the defect
+    keeps **unclaimed**, or the **basic** scenario it makes fail. It never changes
+    a result: a failing basic scenario still fails the run. It is not for a
+    design choice, which leaving the capability unclaimed reports on its own.
+    Naming a claimed capability, or a scenario that is not a basic, is refused.
 
     Build one with :meth:`tracked` or :meth:`untracked` rather than by calling
     the constructor, so that which of the two a deviation is stays a decision
@@ -65,12 +60,11 @@ class KnownDeviation:
     """
 
     capability: Capability | None = None
-    """The capability the deviation concerns, when it maps to one.
+    """The capability the defect keeps unclaimed, or ``None`` for a basic scenario."""
 
-    Left out when the gap is against a mandatory, ungated scenario, which belongs
-    to no capability. A reserved capability is refused, and so is one this SDK
-    cannot express -- see :func:`deviation_problems`.
-    """
+    scenario: str | None = None
+    """The basic scenario the defect makes fail, by the name the feature file
+    gives it, or ``None`` when it concerns a capability."""
 
     @classmethod
     def tracked(
@@ -78,33 +72,39 @@ class KnownDeviation:
         summary: str,
         issue: str,
         capability: Capability | None = None,
+        *,
+        scenario: str | None = None,
     ) -> KnownDeviation:
         """Record a deviation that is tracked somewhere.
 
         :param summary: what the gap is.
         :param issue: a URI where it is tracked.
-        :param capability: the capability the gap concerns, or ``None`` when the
-            gap is against a mandatory scenario and so belongs to no capability.
+        :param capability: the capability the defect keeps unclaimed.
+        :param scenario: the basic scenario it makes fail, instead.
         """
-        return cls(summary=summary, issue=issue, capability=capability)
+        return cls(
+            summary=summary, issue=issue, capability=capability, scenario=scenario
+        )
 
     @classmethod
     def untracked(
         cls,
         summary: str,
         capability: Capability | None = None,
+        *,
+        scenario: str | None = None,
     ) -> KnownDeviation:
         """Record a deviation that is not tracked anywhere yet.
 
         Worth declaring even so: naming the defect is what separates it from a
-        capability the provider chose to withhold. Prefer :meth:`tracked` as soon
-        as there is an issue to point at.
+        capability the provider chose not to support. Prefer :meth:`tracked` as
+        soon as there is an issue to point at.
 
         :param summary: what the gap is.
-        :param capability: the capability the gap concerns, or ``None`` when the
-            gap is against a mandatory scenario and so belongs to no capability.
+        :param capability: the capability the defect keeps unclaimed.
+        :param scenario: the basic scenario it makes fail, instead.
         """
-        return cls(summary=summary, capability=capability)
+        return cls(summary=summary, capability=capability, scenario=scenario)
 
     @property
     def is_tracked(self) -> bool:
@@ -313,7 +313,7 @@ class TckConfig:
         problems.extend(reserved_problems(self.capabilities))
         problems.extend(inexpressible_problems(self.capabilities))
         problems.extend(untestable_problems(self.capabilities))
-        problems.extend(deviation_problems(self.known_deviations))
+        problems.extend(deviation_problems(self.known_deviations, self.capabilities))
         problems.extend(tag_selection_problems(self.include_tags, self.exclude_tags))
 
         if (
@@ -460,58 +460,92 @@ def inexpressible_problems(declared: Iterable[Capability]) -> list[str]:
     ]
 
 
-def deviation_problems(deviations: Sequence[KnownDeviation]) -> list[str]:
-    """Refuse a deviation that says nothing a consumer can use.
+def deviation_problems(
+    deviations: Sequence[KnownDeviation], claimed: Collection[Capability] = ()
+) -> list[str]:
+    """Refuse a deviation that says nothing a consumer can use, or too much.
 
-    The rules are deliberately narrow. A deviation is prose written for a human
-    comparing providers, and no suite can check prose; what it can check is that
-    the prose is there and that the capability it names is one a scenario could
-    have been gated on.
+    A deviation is prose written for a human comparing providers, and no suite can
+    check prose. What it can check is that the prose is there, and that what it
+    explains can be explained: an unclaimed capability, or a basic scenario.
     """
     problems: list[str] = []
 
     for index, deviation in enumerate(deviations):
+        entry = f"known_deviations[{index}]"
         if not deviation.summary or not deviation.summary.strip():
             problems.append(
-                f"known_deviations[{index}] has no summary: a deviation exists to "
-                f"say what the gap is, and one that does not say it leaves a "
-                f"consumer no better off than the bare skip or failure it "
-                f"accompanies. It is the one field the report schema requires"
+                f"{entry} has no summary: a deviation exists to say what the gap "
+                f"is, and one that does not say it leaves a consumer no better off "
+                f"than the bare skip or failure it accompanies. It is the one field "
+                f"the report schema requires"
             )
 
-        capability = deviation.capability
-        if capability is None:
-            # Legitimate: the gap is against a mandatory, ungated scenario,
-            # which belongs to no capability.
-            continue
-
-        if not isinstance(capability, Capability):
+        capability, scenario = deviation.capability, deviation.scenario
+        if (capability is None) == (scenario is None):
             problems.append(
-                f"known_deviations[{index}] names unknown capability "
-                f"{capability!r}: capabilities are the members of the Capability "
-                f"enum"
+                f"{entry} must name either the capability its defect keeps "
+                f"unclaimed or the basic scenario it makes fail, and not both"
             )
-            continue
-
-        if capability.reserved:
-            problems.append(
-                f"known_deviations[{index}] names the reserved capability "
-                f"{capability.tag}: no scenario carries that tag, so nothing was "
-                f"failed or skipped for this deviation to explain and no result "
-                f"could show the gap. Remove it, or name the capability whose "
-                f"scenarios the gap actually affects"
-            )
-        elif capability.inexpressible:
-            problems.append(
-                f"known_deviations[{index}] names {capability.tag}, which cannot "
-                f"be expressed in this language: {capability.inexpressible_reason}. "
-                f"A deviation says this provider fails something it is required to "
-                f"do, and no provider in this SDK can attempt these scenarios at "
-                f"all -- so the entry would attribute to your provider a gap that "
-                f"belongs to the language. The skip already carries that reason"
-            )
+        elif capability is not None:
+            problems.extend(_capability_deviation_problems(entry, capability, claimed))
+        elif scenario is not None:
+            problems.extend(_scenario_deviation_problems(entry, scenario))
 
     return problems
+
+
+def _capability_deviation_problems(
+    entry: str, capability: Capability, claimed: Collection[Capability]
+) -> list[str]:
+    if not isinstance(capability, Capability):
+        return [
+            f"{entry} names unknown capability {capability!r}: capabilities are "
+            f"the members of the Capability enum"
+        ]
+    if capability.reserved:
+        return [
+            f"{entry} names the reserved capability {capability.tag}: no scenario "
+            f"carries that tag, so nothing was failed or skipped for this "
+            f"deviation to explain. Remove it, or name the capability whose "
+            f"scenarios the gap actually affects"
+        ]
+    if capability.inexpressible:
+        return [
+            f"{entry} names {capability.tag}, which cannot be expressed in this "
+            f"language: {capability.inexpressible_reason}. No provider in this SDK "
+            f"can attempt its scenarios, so the entry would attribute to your "
+            f"provider a gap that belongs to the language"
+        ]
+    if capability in claimed:
+        return [
+            f"{entry} names {capability.tag}, which is claimed. A deviation "
+            f"explains why a capability is not claimed and never excuses a "
+            f"failure: do not claim {capability.tag}, or remove the entry"
+        ]
+    return []
+
+
+def _scenario_deviation_problems(entry: str, scenario: str) -> list[str]:
+    try:
+        scenarios = canonical_capabilities()
+    except Exception:  # an unreadable set of scenarios fails the run itself
+        return []
+    if not scenarios:
+        return []
+    tags = [tags for (_, name, _), tags in scenarios.items() if name == scenario]
+    if not tags:
+        return [
+            f"{entry} names the scenario {scenario!r}, and no canonical scenario "
+            f"is called that. Name a basic scenario as its feature file does"
+        ]
+    if not any(not gated for gated in tags):
+        return [
+            f"{entry} names the scenario {scenario!r}, which is not a basic one: "
+            f"it is gated by {' '.join(sorted({c.tag for c in tags[0]}))}. Leave "
+            f"that capability unclaimed and name it instead"
+        ]
+    return []
 
 
 def tag_selection_problems(

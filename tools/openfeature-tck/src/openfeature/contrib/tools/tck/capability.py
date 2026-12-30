@@ -30,15 +30,15 @@ class Capability(str, Enum):
 
     `Appendix F
     <https://github.com/open-feature/spec/blob/main/specification/appendix-f-provider-conformance.md>`_
-    owns the vocabulary and the rules for declaring: what a declaration means,
-    when to withhold one, and when a :class:`~.config.KnownDeviation` belongs
-    beside it.
+    owns the vocabulary and the rules for claiming: claim a capability the
+    provider supports all of, and leave it unclaimed otherwise -- recording a
+    :class:`~.config.KnownDeviation` where that is a defect rather than a choice.
     """
 
     LIFECYCLE = "lifecycle"
     """Provider reaches its backend during initialisation, observably and promptly.
 
-    Declare it if initialisation actually contacts the backend and its outcome,
+    Claim it if initialisation actually contacts the backend and its outcome,
     success or failure, is observable to the application.
     """
 
@@ -51,9 +51,9 @@ class Capability(str, Enum):
     CONFIGURATION_CHANGE = "configuration-change"
     """Provider detects configuration changes and emits ``PROVIDER_CONFIGURATION_CHANGED``.
 
-    Declare it if something watches the backend. A provider whose every
+    Claim it if something watches the backend. A provider whose every
     evaluation is an independent request has nothing watching and so nothing to
-    notice, and withholding is then the honest report rather than a defect.
+    notice, and leaving it unclaimed is then the honest report rather than a defect.
     """
 
     OBJECT = "object"
@@ -62,15 +62,15 @@ class Capability(str, Enum):
     VARIANTS = "variants"
     """Provider names the variant it resolved.
 
-    Declare it if the backend has a variant concept for a plain flag. The value
-    assertions live in untagged scenarios, so withholding this skips only the
+    Claim it if the backend has a variant concept for a plain flag. The value
+    assertions live in untagged scenarios, so leaving this unclaimed skips only the
     variant assertions.
     """
 
     DISABLED_FLAGS = "disabled-flags"
     """Provider resolves a flag disabled in the management system to the code default.
 
-    Declare it if the backend gives the provider a *signal* that the flag was
+    Claim it if the backend gives the provider a *signal* that the flag was
     disabled, told apart from an ordinary resolution and from a missing flag.
 
     Composes with :attr:`STANDARD_REASONS` in ``reason.feature``, where the
@@ -90,8 +90,8 @@ class Capability(str, Enum):
     <https://github.com/open-feature/spec/issues/430>`_ is open, so a provider
     that behaves differently is not violating the specification.
 
-    Declare it if the provider attempts the coercion at all: one that attempts it
-    and gets a direction wrong declares the tag and records a
+    Claim it if the provider gets both directions right. One that attempts the
+    coercion and gets a direction wrong leaves it unclaimed and records a
     :class:`~.config.KnownDeviation`. The width of the integer accessor is a
     separate capability, :attr:`LARGE_INTEGERS`.
     """
@@ -99,9 +99,9 @@ class Capability(str, Enum):
     STRING_TYPING = "string-typing"
     """Provider reports ``TYPE_MISMATCH`` for a boolean or integer flag asked as a string.
 
-    Withhold it if the backend stores flag values as strings, which satisfies the
+    Leave it unclaimed if the backend stores flag values as strings, which satisfies the
     string accessor for every flag and leaves no mismatch to report.
-    **Withholding is not non-conformance**, so it needs no
+    **Leaving it unclaimed is not non-conformance**, so it needs no
     :class:`~.config.KnownDeviation` beside it.
 
     The float and structured cases are behind :attr:`FULLY_TYPED_VALUES` as well,
@@ -113,7 +113,7 @@ class Capability(str, Enum):
 
     Narrows :attr:`STRING_TYPING` rather than standing beside it: every scenario
     carrying this tag carries that one as well, so declaring this alone runs
-    nothing. Withholding it says "this backend keeps floats, or structures, as
+    nothing. Leaving it unclaimed says "this backend keeps floats, or structures, as
     text", and like :attr:`STRING_TYPING` it needs no
     :class:`~.config.KnownDeviation`.
     """
@@ -124,7 +124,7 @@ class Capability(str, Enum):
     A property of the language's SDK as much as of the provider: a 32-bit integer
     accessor has no room for the value, and every language can ask for 2^31 - 1,
     so that precision scenario is untagged. Python's ``int`` is unbounded, so a
-    Python provider declares it unless something of its own -- a 32-bit field in
+    Python provider claims it unless something of its own -- a 32-bit field in
     its wire format, a float on the way through -- narrows the value.
     """
 
@@ -133,12 +133,12 @@ class Capability(str, Enum):
 
     Optional under `Requirement 2.5.2
     <https://github.com/open-feature/spec/blob/main/specification/sections/02-providers.md>`_,
-    so withholding needs no :class:`~.config.KnownDeviation`.
+    so leaving it unclaimed needs no :class:`~.config.KnownDeviation`.
 
     **Narrows :attr:`LIFECYCLE` rather than standing beside it**, which is the
     trap worth naming: its scenario sits in a feature file carrying
     ``@lifecycle``, and the gate skips a scenario if *any* capability gating it
-    is undeclared, so declaring this one alone leaves the declaration unverified.
+    is unclaimed, so claiming this one alone is refused.
     """
 
     TARGETING = "targeting"
@@ -147,7 +147,7 @@ class Capability(str, Enum):
     What the scenarios test is not how a backend evaluates a rule but that the
     **context reached the backend at all**.
 
-    Declare it if the backend under test can express the canonical set's one
+    Claim it if the backend under test can express the canonical set's one
     targeting rule and the provider forwards the targeting key -- which an
     in-memory flag set whose decoder ignores the ``targeting`` member, as this
     package's own does, cannot. Also composes with :attr:`STANDARD_REASONS`.
@@ -160,7 +160,7 @@ class Capability(str, Enum):
     <https://github.com/open-feature/spec/blob/main/specification/sections/02-providers.md>`_
     lets a provider populate ``reason`` with some other string, so one whose
     backend reports vendor-specific reasons is conformant and loses nothing by
-    withholding this. Appendix F's ``@standard-reasons`` section fixes the
+    leaving this unclaimed. Appendix F's ``@standard-reasons`` section fixes the
     meanings.
 
     Composes with :attr:`TARGETING` and :attr:`DISABLED_FLAGS`, whose reasons
@@ -234,7 +234,7 @@ question out of reach.
 
 A capability belongs here only when **no** provider in this language could ever
 satisfy it. One that gets the answer wrong belongs in a
-:class:`~.config.KnownDeviation` beside a declared capability instead.
+:class:`~.config.KnownDeviation` beside an unclaimed capability instead.
 
 Never overlaps :data:`RESERVED_CAPABILITIES`: a tag no scenario carries is
 reserved, whatever any SDK could express about it.

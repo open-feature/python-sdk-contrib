@@ -197,8 +197,9 @@ both tags can be claimed here.
 
 ### Known deviations
 
-`known_deviations` says what a capability set cannot: that the provider fails something it is
-**required** to do. It is a declaration, not a switch — the scenario still runs and still fails.
+`known_deviations` records a defect, so a reader can tell it from a choice. An entry names either the
+capability the defect keeps **unclaimed**, or the **basic** scenario it makes fail. It explains and
+never changes a result: a failing basic scenario still fails the run.
 
 ```python
 TckConfig(
@@ -207,16 +208,18 @@ TckConfig(
         KnownDeviation.tracked(
             summary="what is wrong, for someone comparing providers",
             issue="https://github.com/open-feature/flagd/issues/1996",
-            capability=Capability.NUMERIC_COERCION,
+            capability=Capability.NUMERIC_COERCION,  # left out of `capabilities`
+        ),
+        KnownDeviation.untracked(
+            summary="what is wrong",
+            scenario="Requesting the wrong type returns the code default",
         ),
     ),
 )
 ```
 
-`summary` is required; `issue` is optional, with `KnownDeviation.untracked(summary=...)` for a gap
-tracked nowhere yet; `capability` is optional, left out for a mandatory ungated scenario, and a
-reserved one is refused since no scenario carries the tag. [Appendix F][appendix-f] settles which of
-the two shapes — declare and let it fail, or withhold and let it skip — to reach for.
+Refused before the run: no summary, naming both or neither, a claimed, reserved or inexpressible
+capability, and a scenario that is not a basic one.
 
 ## Running it
 

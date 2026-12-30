@@ -776,17 +776,11 @@ def test_the_gate_still_skips_for_a_declaration_nobody_made() -> None:
 ISSUE = "https://github.com/open-feature/python-sdk/issues/619"
 
 
-def test_a_known_deviation_carries_its_capability_only_when_it_has_one() -> None:
-    """A deviation against a mandatory, ungated scenario belongs to no capability.
+_BASIC = "Requesting the wrong type returns the code default"
 
-    Omitted rather than null, because the field is the answer to "which
-    capability does this concern" and there is not always one.
-    """
-    mandatory = KnownDeviation.tracked(
-        summary="a boolean satisfies an Integer", issue=ISSUE
-    )
-    assert mandatory.as_json() == {"issue": ISSUE, "summary": mandatory.summary}
 
+def test_a_known_deviation_names_a_capability_or_a_basic_scenario() -> None:
+    """One or the other, and the payload carries what the report schema has."""
     attributed = KnownDeviation.tracked(
         summary="a lossy float satisfies an Integer",
         issue=ISSUE,
@@ -797,6 +791,49 @@ def test_a_known_deviation_carries_its_capability_only_when_it_has_one() -> None
         "summary": attributed.summary,
         "capability": Capability.NUMERIC_COERCION.tag,
     }
+    basic = KnownDeviation.tracked(
+        summary="a boolean satisfies an Integer", issue=ISSUE, scenario=_BASIC
+    )
+    assert _config(known_deviations=[attributed, basic]).known_deviations == (
+        attributed,
+        basic,
+    )
+
+
+@pytest.mark.parametrize(
+    ("deviation", "why"),
+    [
+        (KnownDeviation.untracked(summary="a gap"), "either the capability"),
+        (
+            KnownDeviation.untracked(
+                summary="a gap", capability=Capability.OBJECT, scenario=_BASIC
+            ),
+            "and not both",
+        ),
+        (
+            KnownDeviation.untracked(summary="a gap", scenario="No such thing"),
+            "no canonical scenario",
+        ),
+        (
+            KnownDeviation.untracked(
+                summary="a gap", scenario="Resolve a structured value"
+            ),
+            "not a basic one: it is gated by @object",
+        ),
+    ],
+)
+def test_a_deviation_that_names_the_wrong_thing_is_refused(
+    deviation: KnownDeviation, why: str
+) -> None:
+    with pytest.raises(ValueError, match=why):
+        _config(known_deviations=[deviation])
+
+
+def test_a_deviation_may_not_name_a_claimed_capability() -> None:
+    deviation = KnownDeviation.untracked(summary="a gap", capability=Capability.OBJECT)
+
+    with pytest.raises(ValueError, match="@object, which is claimed"):
+        _config(capabilities={Capability.OBJECT}, known_deviations=[deviation])
 
 
 def test_an_untracked_deviation_is_a_form_of_its_own() -> None:
@@ -835,7 +872,11 @@ def test_a_deviation_with_no_summary_is_refused() -> None:
     which line to fix.
     """
     with pytest.raises(ValueError, match="known_deviations\\[0\\] has no summary"):
-        _config(known_deviations=[KnownDeviation.untracked(summary="   ")])
+        _config(
+            known_deviations=[
+                KnownDeviation.untracked(summary="   ", capability=Capability.OBJECT)
+            ]
+        )
 
 
 def test_a_deviation_may_not_name_a_reserved_capability() -> None:
@@ -866,7 +907,7 @@ def test_known_deviations_are_normalised_and_change_nothing_about_the_run() -> N
     is why a suite declaring one still fails on it.
     """
     deviation = KnownDeviation.tracked(
-        summary="a gap", issue="https://example.invalid/1"
+        summary="a gap", issue="https://example.invalid/1", scenario=_BASIC
     )
     config = _config(known_deviations=[deviation])
     assert config.known_deviations == (deviation,)
