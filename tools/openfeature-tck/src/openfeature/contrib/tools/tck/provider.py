@@ -47,12 +47,9 @@ class ControllableInMemoryProvider(InMemoryProvider):
 
     `Appendix A`_ requires an SDK's in-memory provider to support updating the
     flag set and emitting ``PROVIDER_CONFIGURATION_CHANGED``. The Python SDK's
-    :class:`~openfeature.provider.in_memory_provider.InMemoryProvider` does from
-    0.11.0; this package still supports earlier releases, whose provider copies
-    the flag mapping in its constructor and never exposes a way to change it.
-
-    All this adds is the methods that swap the mapping and emit. Everything
-    about *resolution* is still the SDK's.
+    :class:`~openfeature.provider.in_memory_provider.InMemoryProvider` does since
+    0.11.0, which this package requires, so these methods now repeat the SDK's.
+    The class stays as part of this package's API.
 
     .. _Appendix A: https://github.com/open-feature/spec/blob/main/specification/appendix-a-included-utilities.md
     """

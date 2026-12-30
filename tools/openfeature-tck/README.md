@@ -363,10 +363,11 @@ adopter's questions instead of the specification's.
 
 ## Python-specific notes
 
-**Run it on `openfeature-sdk` 0.11.0 or later.** Earlier releases accept a boolean for an Integer
+**It requires `openfeature-sdk` 0.11.0 or later.** Earlier releases accept a boolean for an Integer
 request, because `bool` subclasses `int`
 ([python-sdk#619](https://github.com/open-feature/python-sdk/issues/619)), so `boolean-flag` requested
-as an Integer fails there whatever your provider does.
+as an Integer would fail there whatever your provider does. Your provider's own published minimum is
+not affected: the requirement reaches the environment the suite runs in.
 
 **Three steps reach the provider directly rather than through a client**, because going through the
 SDK would test the registry's bookkeeping as much as the provider: the shutdown and re-initialise
@@ -382,9 +383,7 @@ before the next one prepares the backend. `new_provider` should build a fresh in
 would: it never reads `InMemoryFlag.state`
 ([python-sdk#627](https://github.com/open-feature/python-sdk/issues/627)), and hands each variant back
 untouched, so it does not attempt numeric coercion at all — a permitted choice rather than a defect,
-and the reason `@numeric-coercion` is simply not declared there. Releases before 0.11.0 cannot update
-their flag set either, which [Appendix A][appendix-a] requires, so this package ships
-`ControllableInMemoryProvider` for them.
+and the reason `@numeric-coercion` is simply not declared there.
 
 ## Contributing
 
@@ -418,7 +417,6 @@ drifted from one. The sync itself still only warns in a checkout whose superproj
 and copies unverified; the test run then fails on the unreadable pin, so sync from a shell that can
 see the superproject.
 
-[appendix-a]: https://github.com/open-feature/spec/blob/main/specification/appendix-a-included-utilities.md
 [appendix-f]: https://github.com/open-feature/spec/blob/main/specification/appendix-f-provider-conformance.md
 [java-tck]: https://github.com/open-feature/java-sdk-contrib/tree/main/tools/tck
 [spec]: https://github.com/open-feature/spec

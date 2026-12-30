@@ -1,9 +1,7 @@
 """Run the conformance suite against the TCK's own updatable in-memory provider.
 
 The configuration-change path through :class:`InProcessControl`, which is what
-an adopter with no backend uses. ``ControllableInMemoryProvider`` updates its
-flags itself, so the suite also holds on SDK releases before 0.11.0, whose
-in-memory provider cannot.
+an adopter with no backend uses, over ``ControllableInMemoryProvider``.
 
 It is also the reference for what an in-process control path looks like when the
 provider does support updates, which is what a file-based or
