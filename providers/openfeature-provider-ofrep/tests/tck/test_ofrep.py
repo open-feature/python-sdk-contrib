@@ -51,6 +51,9 @@ restarts the flagd process. It is the only timing knob this provider has
 #               Eight of the file's nine scenarios run here and all eight pass.
 #               The ninth composes with @disabled-flags, withheld below, so it
 #               skips with that reason.
+#   LARGE_INTEGERS
+#               The one scenario passes: a JSON number decodes into an unbounded
+#               Python `int` and the type check admits it unchanged.
 #
 #   STRING_TYPING and FULLY_TYPED_VALUES
 #     Both declared, on a run: all four scenarios pass. **"Untyped protocol" is
@@ -124,13 +127,6 @@ restarts the flagd process. It is the only timing knob this provider has
 #     but the scenario inherits @lifecycle from its feature, withheld above, so
 #     declaring this would leave the claim unexamined.
 #
-#   LARGE_INTEGERS
-#     Not declared yet, and not for anything this provider does. The tag's one
-#     scenario asks for `huge-integer-flag`, which flagd-testbed seeds from
-#     v3.11.0 (open-feature/flagd-testbed#392), and nothing in this path would
-#     narrow the value -- a JSON number decodes into an unbounded Python `int`
-#     and the type check admits it unchanged.
-#
 #   CACHING
 #     No scenario carries the tag.
 CAPABILITIES = frozenset(
@@ -141,6 +137,7 @@ CAPABILITIES = frozenset(
         Capability.FULLY_TYPED_VALUES,
         Capability.TARGETING,
         Capability.STANDARD_REASONS,
+        Capability.LARGE_INTEGERS,
     }
 )
 

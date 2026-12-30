@@ -1,6 +1,6 @@
 """Session fixtures for the OFREP conformance suite, and one recorded deviation.
 
-A full run is ``47 passed, 17 skipped, 1 xfailed``. The skips are the
+A full run is ``48 passed, 16 skipped, 1 xfailed``. The skips are the
 capabilities ``test_ofrep.py`` does not declare, and the xfail is the one genuine
 provider gap, marked at the bottom of this module.
 """
