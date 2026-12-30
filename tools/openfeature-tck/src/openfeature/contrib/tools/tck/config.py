@@ -40,6 +40,9 @@ class KnownDeviation:
     design choice, which leaving the capability unclaimed reports on its own.
     Naming a claimed capability, or a scenario that is not a basic, is refused.
 
+    A basic scenario that passes although a deviation names it is warned about,
+    naming the entry to remove.
+
     Build one with :meth:`tracked` or :meth:`untracked` rather than by calling
     the constructor, so that which of the two a deviation is stays a decision
     someone made rather than a field someone forgot.

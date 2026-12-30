@@ -11,12 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from openfeature.contrib.tools.tck.canonical import (
-    PARTIAL_ENV,
-    canonical_scenarios,
-    missing_canonical,
-    partial_run_allowed,
-)
+from openfeature.contrib.tools.tck.canonical import canonical_scenarios
 
 _SUITE_MODULE = """\
 import pytest
@@ -59,14 +54,10 @@ def _run(
     *arguments: str,
     conftest: str = "",
     module: str = _SUITE_MODULE,
-    partial: bool = False,
+    environment: dict[str, str] | None = None,
 ) -> Run:
     (tmp_path / "test_partial.py").write_text(module, encoding="utf-8")
     (tmp_path / "conftest.py").write_text(conftest, encoding="utf-8")
-    environment = dict(os.environ)
-    environment.pop(PARTIAL_ENV, None)
-    if partial:
-        environment[PARTIAL_ENV] = "1"
     result = subprocess.run(  # noqa: S603
         [
             sys.executable,
@@ -80,7 +71,7 @@ def _run(
         ],
         capture_output=True,
         text=True,
-        env=environment,
+        env={**os.environ, **(environment or {})},
         check=False,
     )
     return Run(code=result.returncode, output=result.stdout + result.stderr)
@@ -89,23 +80,22 @@ def _run(
 def test_a_whole_run_passes_the_check(tmp_path: Path) -> None:
     run = _run(tmp_path)
 
-    assert "did not run" not in run.output
-    assert "cannot be checked" not in run.output
+    assert "conformance: FAILED" not in run.output
+    assert "NO RESULT" not in run.output
 
 
 def test_a_filtered_run_fails(tmp_path: Path) -> None:
     run = _run(tmp_path, "-k", _ONE)
 
     assert run.code == 1, run.output
-    assert f"{_COUNT - 1} of {_COUNT} canonical scenarios did not run" in run.output
+    assert f"did not run ({_COUNT - 1}):" in run.output
 
 
-def test_a_partial_run_that_says_so_is_not_failed(tmp_path: Path) -> None:
-    run = _run(tmp_path, "-k", _ONE, partial=True)
+def test_a_partial_run_cannot_be_excused(tmp_path: Path) -> None:
+    """There is no switch for one: it may be run to debug, and ends red."""
+    run = _run(tmp_path, "-k", _ONE, environment={"TCK_PARTIAL": "1"})
 
-    assert run.code == 0, run.output
-    assert "canonical scenarios did not run" in run.output
-    assert f"{PARTIAL_ENV} is set" in run.output
+    assert run.code == 1, run.output
 
 
 @pytest.mark.parametrize(
@@ -127,7 +117,7 @@ def pytest_collection_modifyitems(items):
 """
     run = _run(tmp_path, conftest=conftest)
 
-    assert f"1 of {_COUNT} canonical scenarios did not run" in run.output
+    assert "did not run (1):" in run.output
     assert "An unknown flag key returns the code default" in run.output
 
 
@@ -139,7 +129,8 @@ def test_a_skip_from_a_fixture_does_not_count(tmp_path: Path) -> None:
     run = _run(tmp_path, module=module)
 
     assert run.code == 1, run.output
-    assert "canonical scenarios did not run" in run.output
+    assert "NO RESULT" in run.output
+    assert "no backend today" in run.output
 
 
 def test_a_skipped_module_does_not_count(tmp_path: Path) -> None:
@@ -147,7 +138,7 @@ def test_a_skipped_module_does_not_count(tmp_path: Path) -> None:
     run = _run(tmp_path, module=module)
 
     assert run.code == 1, run.output
-    assert f"{_COUNT} of {_COUNT} canonical scenarios did not run" in run.output
+    assert f"did not run ({_COUNT}):" in run.output
 
 
 def test_modules_sharing_one_configuration_are_one_suite(tmp_path: Path) -> None:
@@ -164,7 +155,7 @@ scenarios(*(str(path) for path in files[{part}]))
     (tmp_path / "test_second.py").write_text(part.format(part="1::2"), encoding="utf-8")
     run = _run(tmp_path, conftest=shared, module=part.format(part="0::2"))
 
-    assert "did not run" not in run.output, run.output
+    assert "conformance: FAILED" not in run.output, run.output
     assert "different tck_config fixtures" not in run.output, run.output
 
 
@@ -185,7 +176,7 @@ def pytest_collection_modifyitems(items):
     run = _run(tmp_path)
 
     assert run.code == 1, run.output
-    assert f"{_COUNT} of {_COUNT} canonical scenarios did not run" in run.output
+    assert f"did not run ({_COUNT}):" in run.output
 
 
 def test_a_module_deselected_as_a_whole_is_missed(tmp_path: Path) -> None:
@@ -196,7 +187,7 @@ def test_a_module_deselected_as_a_whole_is_missed(tmp_path: Path) -> None:
     run = _run(tmp_path, "-k", "something_of_ones_own")
 
     assert run.code == 1, run.output
-    assert f"{_COUNT} of {_COUNT} canonical scenarios did not run" in run.output
+    assert f"did not run ({_COUNT}):" in run.output
 
 
 def test_one_of_two_suites_deselected_is_missed(tmp_path: Path) -> None:
@@ -208,8 +199,8 @@ def test_one_of_two_suites_deselected_is_missed(tmp_path: Path) -> None:
 
     assert run.code == 1, run.output
     # Nothing of it ran, so no tck_config named the suite: the module does.
-    assert re.search(rf"tck \[\S*test_second\.py\]: {_COUNT} of {_COUNT}", run.output)
-    assert "tck [partial]" not in run.output
+    assert re.search(r"tck \[\S*test_second\.py\]\s+conformance: FAILED", run.output)
+    assert re.search(r"tck \[partial\]\s+conformance: PASSED", run.output)
 
 
 def _two_suites(tmp_path: Path, *arguments: str) -> Run:
@@ -232,15 +223,18 @@ def test_two_configurations_cannot_share_a_name(tmp_path: Path) -> None:
     run = _two_suites(tmp_path)
 
     assert run.code == 1, run.output
-    assert "tck [partial]: 2 different tck_config fixtures" in run.output
+    assert (
+        "2 different tck_config fixtures give their suite the name 'partial'"
+        in run.output
+    )
     assert "test_partial.py:" in run.output
     assert "test_second.py:" in run.output
 
 
-def test_a_partial_run_does_not_excuse_a_shared_name(tmp_path: Path) -> None:
+def test_a_filtered_run_still_reports_a_shared_name(tmp_path: Path) -> None:
     module = _SUITE_MODULE
     (tmp_path / "test_second.py").write_text(module, encoding="utf-8")
-    run = _run(tmp_path, "-k", _ONE, partial=True)
+    run = _run(tmp_path, "-k", _ONE)
 
     assert run.code == 1, run.output
     assert "different tck_config fixtures" in run.output
@@ -299,19 +293,20 @@ scenarios(*feature_paths())
     run = _run(tmp_path, module=module)
 
     assert "different tck_config fixtures" not in run.output, run.output
-    assert "did not run" not in run.output, run.output
+    assert "conformance: FAILED" not in run.output, run.output
 
 
 def test_a_check_that_cannot_be_made_fails_the_run(tmp_path: Path) -> None:
     conftest = """\
-from openfeature.contrib.tools.tck import completeness
+from openfeature.contrib.tools.tck import results
 
-completeness.canonical_scenarios = frozenset
+results.canonical_capabilities = dict
 """
     run = _run(tmp_path, "-k", _ONE, conftest=conftest)
 
     assert run.code == 1, run.output
-    assert "cannot be checked" in run.output
+    assert "NO RESULT" in run.output
+    assert "no canonical scenario can be found" in run.output
 
 
 # Under `loadgroup` pytest-xdist before 3.9 renames the node id of every grouped
@@ -337,10 +332,8 @@ def test_workers_are_checked_together(
     whole = _run(tmp_path, *distribution, conftest=conftest)
     filtered = _run(tmp_path, *distribution, "-k", _ONE, conftest=conftest)
 
-    assert "did not run" not in whole.output, whole.output
-    assert (
-        f"{_COUNT - 1} of {_COUNT} canonical scenarios did not run" in filtered.output
-    ), filtered.output
+    assert "conformance: FAILED" not in whole.output, whole.output
+    assert f"did not run ({_COUNT - 1}):" in filtered.output, filtered.output
 
 
 def test_node_ids_renamed_after_collection_are_followed(tmp_path: Path) -> None:
@@ -356,20 +349,10 @@ def pytest_collection_modifyitems(items):
 """
     run = _run(tmp_path, conftest=conftest)
 
-    assert "did not run" not in run.output, run.output
+    assert "conformance: FAILED" not in run.output, run.output
 
 
 def test_every_outline_row_is_its_own_scenario() -> None:
     rows = [key for key in canonical_scenarios() if key[2]]
 
-    assert rows
-    assert missing_canonical(canonical_scenarios()) == []
-    assert missing_canonical(canonical_scenarios() - {rows[0]}) == [rows[0]]
-
-
-@pytest.mark.parametrize(
-    ("value", "allowed"),
-    [("1", True), ("true", True), ("", False), ("0", False), ("no", False)],
-)
-def test_the_acknowledgement(value: str, allowed: bool) -> None:
-    assert partial_run_allowed({PARTIAL_ENV: value}) is allowed
+    assert len({(uri, name) for uri, name, _ in rows}) < len(rows)

@@ -1,0 +1,276 @@
+"""That a wrong run is red, and says which of its two results failed.
+
+Each case is an adoption in a subprocess, since the question is what a whole
+pytest session prints and exits with.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+_SUITE_MODULE = """\
+import pytest
+from pytest_bdd import scenarios
+
+from openfeature.contrib.tools.tck import (
+    Capability,
+    InProcessControl,
+    KnownDeviation,
+    TckConfig,
+    canonical_flag_set,
+    feature_paths,
+)
+from openfeature.flag_evaluation import FlagResolutionDetails
+from openfeature.provider.in_memory_provider import InMemoryProvider
+
+
+class Provider(InMemoryProvider):
+    def resolve_{broken}_details(self, flag_key, default_value, context=None):
+        return FlagResolutionDetails(value=default_value)
+
+
+@pytest.fixture(scope="session")
+def tck_config():
+    return TckConfig(
+        name="two",
+        control=InProcessControl(),
+        new_provider=lambda: Provider(canonical_flag_set()),
+        capabilities={{{claimed}}},
+        known_deviations=({deviations}),
+    )
+
+
+scenarios(*feature_paths())
+"""
+
+_BASIC = "Requesting the wrong type returns the code default"
+
+
+@dataclasses.dataclass(frozen=True)
+class Run:
+    code: int
+    output: str
+
+
+def _run(
+    tmp_path: Path,
+    *arguments: str,
+    broken: str = "none",
+    claimed: str = "",
+    deviations: str = "",
+    conftest: str = "",
+    features: dict[str, str] | None = None,
+) -> Run:
+    module = _SUITE_MODULE.format(broken=broken, claimed=claimed, deviations=deviations)
+    (tmp_path / "test_two.py").write_text(module, encoding="utf-8")
+    (tmp_path / "conftest.py").write_text(conftest, encoding="utf-8")
+    for name, body in (features or {}).items():
+        extensions = tmp_path / "extensions"
+        extensions.mkdir(exist_ok=True)
+        (extensions / name).write_text(body, encoding="utf-8")
+    result = subprocess.run(  # noqa: S603
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            str(tmp_path),
+            *arguments,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return Run(code=result.returncode, output=result.stdout + result.stderr)
+
+
+def test_a_passing_run_lists_what_it_claimed(tmp_path: Path) -> None:
+    run = _run(tmp_path, claimed="Capability.VARIANTS")
+
+    assert run.code == 0, run.output
+    assert "conformance: PASSED" in run.output
+    assert "own tests: none" in run.output
+    assert "backend control: in-process" in run.output
+    assert "claimed: @variants" in run.output
+    assert "@lifecycle (a MUST behind it" in run.output
+    assert "@object (a MUST behind it" in run.output
+    assert "not expressible in Python: (none)" in run.output
+
+
+def test_a_failing_basic_scenario_fails_whatever_is_claimed(tmp_path: Path) -> None:
+    run = _run(tmp_path, broken="integer")
+
+    assert run.code == 1, run.output
+    assert "conformance: FAILED" in run.output
+    assert "Resolve values [key=integer-flag" in run.output
+
+
+@pytest.mark.parametrize(
+    ("claimed", "code"), [("Capability.OBJECT", 1), ("", 0)], ids=["claimed", "not"]
+)
+def test_a_failing_capability_fails_only_when_claimed(
+    tmp_path: Path, claimed: str, code: int
+) -> None:
+    run = _run(tmp_path, broken="object", claimed=claimed)
+
+    assert run.code == code, run.output
+
+
+def test_an_expected_failure_on_a_canonical_scenario_is_a_failure(
+    tmp_path: Path,
+) -> None:
+    """pytest alone would count it as expected and exit 0."""
+    conftest = """\
+import pytest
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        if item.name == "test_resolve_a_structured_value":
+            item.add_marker(pytest.mark.xfail(reason="known"))
+"""
+    run = _run(
+        tmp_path, broken="object", claimed="Capability.OBJECT", conftest=conftest
+    )
+
+    assert "1 xfailed" in run.output, run.output
+    assert run.code == 1, run.output
+    assert "conformance: FAILED" in run.output
+
+
+def test_an_attempt_a_retry_threw_away_stays_a_failure(tmp_path: Path) -> None:
+    """What pytest-rerunfailures reports before the attempt that passed."""
+    conftest = """\
+import copy
+
+
+def pytest_runtest_logreport(report):
+    if report.when == "call" and "unknown_flag_key" in report.nodeid:
+        if report.outcome == "passed":
+            first = copy.copy(report)
+            first.outcome = "rerun"
+            CONFIG.hook.pytest_runtest_logreport(report=first)
+
+
+def pytest_configure(config):
+    global CONFIG
+    CONFIG = config
+"""
+    run = _run(tmp_path, conftest=conftest)
+
+    assert run.code == 1, run.output
+    assert "failed (1):" in run.output
+
+
+def test_a_failing_teardown_hook_is_a_failure(tmp_path: Path) -> None:
+    conftest = """\
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def breaks_afterwards(request):
+    yield
+    if "unknown_flag_key" in request.node.name:
+        raise RuntimeError("teardown broke")
+"""
+    run = _run(tmp_path, conftest=conftest)
+
+    assert run.code == 1, run.output
+    assert "conformance: FAILED" in run.output
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        'the resolved details value should be "nothing like it"',
+        "a step nobody has defined",
+    ],
+    ids=["failing", "undefined"],
+)
+def test_an_extension_fails_the_own_tests_only(tmp_path: Path, step: str) -> None:
+    feature = f"""\
+Feature: Mine
+
+  Scenario: A rule of mine
+    Given a stable provider
+    And a String-flag with key "string-flag" and a default value "bye"
+    When the flag was evaluated with details
+    Then {step}
+"""
+    run = _run(tmp_path, features={"mine.feature": feature})
+
+    assert run.code == 1, run.output
+    assert "conformance: PASSED" in run.output
+    assert "own tests: FAILED" in run.output
+    assert "extensions/mine.feature: A rule of mine" in run.output
+
+
+def test_an_extension_gated_by_an_unclaimed_capability_is_listed(
+    tmp_path: Path,
+) -> None:
+    feature = """\
+@stale @events
+Feature: Mine
+
+  Scenario: During an outage
+    Given a stable provider
+"""
+    run = _run(tmp_path, features={"mine.feature": feature})
+
+    assert run.code == 0, run.output
+    assert "own tests skipped as not claimed (1):" in run.output
+
+
+def test_a_known_deviation_is_shown_and_changes_nothing(tmp_path: Path) -> None:
+    deviations = (
+        'KnownDeviation.untracked(summary="no objects", '
+        "capability=Capability.OBJECT),"
+        f'KnownDeviation.untracked(summary="integers", scenario="{_BASIC}"),'
+    )
+    failing = _run(tmp_path, broken="integer", deviations=deviations)
+    assert failing.code == 1, failing.output
+    assert "known deviation, @object: no objects" in failing.output
+    assert "WARNING" not in failing.output
+
+
+def test_a_deviation_whose_basic_scenario_passes_is_warned_about(
+    tmp_path: Path,
+) -> None:
+    deviations = f'KnownDeviation.untracked(summary="mended", scenario="{_BASIC}"),'
+    run = _run(tmp_path, deviations=deviations)
+
+    assert run.code == 0, run.output
+    assert f"WARNING: the basic scenario '{_BASIC}' passed" in run.output
+    assert "Remove the entry: 'mended'" in run.output
+
+
+@pytest.mark.parametrize(
+    "broken_fixture",
+    ["raise RuntimeError('no backend')", "pytest.skip('no Docker')"],
+    ids=["fails", "skips"],
+)
+def test_a_backend_that_never_starts_gives_no_result(
+    tmp_path: Path, broken_fixture: str
+) -> None:
+    module = _SUITE_MODULE.format(broken="none", claimed="", deviations="")
+    module = module.replace(
+        "def tck_config():\n", f"def tck_config():\n    {broken_fixture}\n"
+    )
+    (tmp_path / "test_two.py").write_text(module, encoding="utf-8")
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 1, result.stdout
+    assert "tck: NO RESULT" in result.stdout
+    assert "conformance:" not in result.stdout

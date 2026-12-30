@@ -1,0 +1,461 @@
+"""The results of a session: conformance and own tests, for every suite.
+
+This notes what became of every scenario, applies :mod:`~.verdict` to each suite
+when the session ends, prints both results with what the suite claimed, and fails
+the command unless every suite passed.
+
+**A suite** is every test module sharing one ``TckConfig.name``. A module is
+looked at once it collected a canonical scenario, or ran an extension one against
+a ``tck_config``. Collected is what counts, so scenarios deselected or removed
+afterwards did not run, a whole module's included. A module is only not looked at
+if it never came to be collected: ``pytest.skip(allow_module_level=True)``,
+``collect_ignore``.
+
+**One name, one ``tck_config``.** Modules may share a definition, and are then one
+suite. Two definitions giving the same name would be read as one too, each
+filling the other's gaps, so that gives no result.
+
+**No result** is given, and the command fails, when a run cannot be trusted or
+never got going: the backend or ``tck_config`` could not be set up, or the
+canonical scenarios cannot be read.
+
+Under pytest-xdist each worker runs a share of the scenarios, so the workers hand
+what they saw to the controller and it does the judging.
+"""
+
+from __future__ import annotations
+
+import inspect
+import typing
+from collections.abc import Generator, Iterable
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+from .canonical import ScenarioKey, canonical_capabilities, describe
+from .capability import Capability
+from .config import KnownDeviation, TckConfig
+from .control import backend_type_of
+from .extensions import is_canonical, uri_for
+from .verdict import MUST_BEHIND, Outcome, Phase, Verdict, judge, outcome_of
+
+__all__ = ["PLUGIN_NAME", "ResultsPlugin"]
+
+PLUGIN_NAME = "openfeature-tck-results"
+
+_WORKER_OUTPUT = "openfeature_tck_results"
+
+_BACKEND_FIXTURES = ("compose_backend", "tck_backend", "tck_config")
+"""The fixtures without which there is no run to have a result."""
+
+_MAX_LISTED = 10
+"""How many scenarios a list names before summarising."""
+
+_CHECKABLE_EXITS = (
+    pytest.ExitCode.OK,
+    pytest.ExitCode.TESTS_FAILED,
+    pytest.ExitCode.NO_TESTS_COLLECTED,
+)
+"""The outcomes of a session that got as far as running tests.
+
+An interrupted or misconfigured one has no result and is already red.
+"""
+
+_PASSING_EXITS = (pytest.ExitCode.OK, pytest.ExitCode.NO_TESTS_COLLECTED)
+
+_SEVERITY = (Outcome.FAILED, Outcome.PASSED, Outcome.NOT_CLAIMED, Outcome.NOT_RUN)
+"""Which outcome speaks for a scenario that two modules of a suite collected."""
+
+
+@dataclass(frozen=True)
+class _Claims:
+    """What a suite says about itself, in a form a worker can hand over."""
+
+    claimed: tuple[str, ...]
+    control: str
+    deviations: tuple[tuple[str, str | None, str | None, str | None], ...]
+
+    @classmethod
+    def of(cls, config: TckConfig) -> _Claims:
+        return cls(
+            claimed=tuple(sorted(c.value for c in config.capabilities)),
+            control=backend_type_of(config.control),
+            deviations=tuple(
+                (
+                    d.summary,
+                    d.issue,
+                    None if d.capability is None else d.capability.value,
+                    d.scenario,
+                )
+                for d in config.known_deviations
+            ),
+        )
+
+    @property
+    def capabilities(self) -> frozenset[Capability]:
+        return frozenset(Capability(value) for value in self.claimed)
+
+    @property
+    def known_deviations(self) -> tuple[KnownDeviation, ...]:
+        return tuple(
+            KnownDeviation(
+                summary=summary,
+                issue=issue,
+                capability=None if capability is None else Capability(capability),
+                scenario=scenario,
+            )
+            for summary, issue, capability, scenario in self.deviations
+        )
+
+
+class ResultsPlugin:
+    """Notes what each module ran, and judges it when the session ends."""
+
+    def __init__(self, config: pytest.Config) -> None:
+        self._config = config
+        self._items: list[tuple[pytest.Item, bool, ScenarioKey]] = []
+        """Every scenario collected, whatever happens to it afterwards, and
+        whether it is canonical.
+
+        Items rather than node ids, which pytest-xdist may still rename.
+        """
+        self._from_workers: dict[str, tuple[bool, ScenarioKey]] = {}
+        self._phases: dict[str, list[Phase]] = {}
+        self._gated: dict[str, str] = {}
+        """Node to the reason the gate skipped it."""
+        self._suites: dict[str, tuple[str, str]] = {}
+        """Node to its ``TckConfig.name`` and to where its ``tck_config`` is defined."""
+        self._claims: dict[str, _Claims] = {}
+        self._definitions: list[tuple[object, str]] = []
+        """Each ``tck_config`` value set up in this process, and its definition."""
+        self._no_result: list[str] = []
+        self._report: list[tuple[str, dict[str, bool]]] = []
+
+    def bind(self, node_id: str, config: TckConfig) -> None:
+        definition = next(
+            (where for value, where in self._definitions if value is config), ""
+        )
+        self._suites[node_id] = (config.name, definition)
+        self._claims.setdefault(config.name, _Claims.of(config))
+
+    def gate_skipped(self, node_id: str, reason: str) -> None:
+        self._gated[node_id] = reason
+
+    @pytest.hookimpl(wrapper=True)
+    def pytest_fixture_setup(
+        self,
+        fixturedef: pytest.FixtureDef[typing.Any],
+        request: pytest.FixtureRequest,
+    ) -> Generator[None, object, object]:
+        try:
+            value = yield
+        except BaseException as error:  # a skip too: the backend never started
+            if fixturedef.argname in _BACKEND_FIXTURES:
+                self._without_result(
+                    f"the {fixturedef.argname} fixture gave nothing: "
+                    f"{' '.join(str(error).split())[:300]}"
+                )
+            raise
+        if fixturedef.argname == "tck_config":
+            where = _definition(self._config.rootpath, fixturedef, request)
+            self._definitions.append((value, where))
+        return value
+
+    def pytest_itemcollected(self, item: pytest.Item) -> None:
+        described = _scenario_of(item)
+        if described is not None:
+            self._items.append((item, *described))
+
+    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        self._phases.setdefault(report.nodeid, []).append(
+            Phase(
+                when=str(report.when),
+                outcome=str(report.outcome),
+                expected_failure=hasattr(report, "wasxfail"),
+            )
+        )
+
+    @pytest.hookimpl(optionalhook=True)
+    def pytest_testnodedown(self, node: typing.Any) -> None:
+        """Take over what a pytest-xdist worker saw."""
+        seen = getattr(node, "workeroutput", {}).get(_WORKER_OUTPUT)
+        if seen is None:
+            return
+        collected, gated, suites, claims, no_result = seen
+        for node_id, (canonical, (uri, name, row)) in collected.items():
+            self._from_workers[node_id] = (
+                canonical,
+                (uri, name, tuple(map(tuple, row))),
+            )
+        self._gated.update(gated)
+        for node_id, (name, definition) in suites.items():
+            self._suites[node_id] = (name, definition)
+        for name, (claimed, control, deviations) in claims.items():
+            self._claims[name] = _Claims(
+                tuple(claimed), control, tuple(map(tuple, deviations))
+            )
+        for reason in no_result:
+            self._without_result(reason)
+
+    def pytest_sessionfinish(self, session: pytest.Session) -> None:
+        worker_output = getattr(session.config, "workeroutput", None)
+        if worker_output is not None:
+            worker_output[_WORKER_OUTPUT] = (
+                self._collected(),
+                self._gated,
+                self._suites,
+                {
+                    name: (c.claimed, c.control, c.deviations)
+                    for name, c in self._claims.items()
+                },
+                self._no_result,
+            )
+            return
+        if session.exitstatus not in _CHECKABLE_EXITS or any(
+            session.config.getoption(option, False)
+            for option in ("collectonly", "setuponly", "setupplan")
+        ):
+            return
+        if not self._report_results() and session.exitstatus in _PASSING_EXITS:
+            session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+    def pytest_terminal_summary(
+        self, terminalreporter: pytest.TerminalReporter
+    ) -> None:
+        if not self._report:
+            return
+        terminalreporter.write_sep("=", "OpenFeature TCK")
+        for line, markup in self._report:
+            terminalreporter.write_line(line, **markup)
+
+    # -- judging --------------------------------------------------------------
+
+    def _collected(self) -> dict[str, tuple[bool, ScenarioKey]]:
+        """The scenarios of this session, by the node id they end up with."""
+        return self._from_workers | {
+            item.nodeid: (canonical, key) for item, canonical, key in self._items
+        }
+
+    def _without_result(self, reason: str) -> None:
+        if reason not in self._no_result:
+            self._no_result.append(reason)
+
+    def _by_suite(self) -> dict[str, list[tuple[str, bool, ScenarioKey]]]:
+        """The scenarios of each suite; see the module's definition of one."""
+        collected = self._collected()
+        names = {_module(node_id): name for node_id, (name, _) in self._suites.items()}
+
+        def suite_of(node_id: str) -> str:
+            if node_id in self._suites:
+                return self._suites[node_id][0]
+            return names.get(_module(node_id), _module(node_id))
+
+        suites: dict[str, list[tuple[str, bool, ScenarioKey]]] = {
+            suite_of(node_id): []
+            for node_id, (canonical, _) in collected.items()
+            if canonical
+        }
+        for name, _ in self._suites.values():
+            suites.setdefault(name, [])
+        for node_id, (canonical, key) in collected.items():
+            if suite_of(node_id) in suites:
+                suites[suite_of(node_id)].append((node_id, canonical, key))
+        return suites
+
+    def _report_results(self) -> bool:
+        """Judge every suite, write the report, and say whether all passed."""
+        suites = self._by_suite()
+        if not suites:
+            return True
+
+        try:
+            scenarios = canonical_capabilities()
+        except Exception as error:  # a check that cannot be made gives no result
+            scenarios = {}
+            self._without_result(f"the canonical scenarios cannot be read: {error!r}")
+        else:
+            if not scenarios:
+                self._without_result("no canonical scenario can be found to check")
+        for problem in self._shared_names():
+            self._without_result(problem)
+
+        passed = True
+        if self._no_result:
+            passed = False
+            self._say("tck: NO RESULT, so this run failed:", red=True)
+            for reason in self._no_result:
+                self._say(f"  - {reason}", red=True)
+        for name, members in sorted(suites.items()):
+            passed = self._report_suite(name, members, scenarios) and passed
+        return passed
+
+    def _shared_names(self) -> Iterable[str]:
+        """Suite names that more than one ``tck_config`` definition gave."""
+        definitions: dict[str, set[str]] = {}
+        for name, definition in self._suites.values():
+            definitions.setdefault(name, set()).add(definition)
+        for name, found in sorted(definitions.items()):
+            if len(found) > 1:
+                yield (
+                    f"{len(found)} different tck_config fixtures give their suite "
+                    f"the name {name!r}, so one could fill the gaps of another. Give "
+                    f"each configuration a name of its own: {', '.join(sorted(found))}"
+                )
+
+    def _report_suite(
+        self,
+        name: str,
+        members: list[tuple[str, bool, ScenarioKey]],
+        scenarios: typing.Mapping[ScenarioKey, frozenset[Capability]],
+    ) -> bool:
+        claims = self._claims.get(name)
+        claimed = frozenset[Capability]() if claims is None else claims.capabilities
+        canonical: dict[ScenarioKey, Outcome] = {}
+        own: dict[str, Outcome] = {}
+        own_not_claimed: set[str] = set()
+        for node_id, is_canonical_scenario, key in members:
+            result = outcome_of(self._phases.get(node_id, []), node_id in self._gated)
+            if is_canonical_scenario:
+                canonical[key] = _worst(result, canonical.get(key))
+                continue
+            label = describe(key)
+            own[label] = _worst(result, own.get(label))
+            if self._gated.get(node_id, "").startswith(("not claimed", "not express")):
+                own_not_claimed.add(label)
+
+        verdict = judge(
+            claimed,
+            scenarios,
+            canonical,
+            own,
+            () if claims is None else claims.known_deviations,
+        )
+        self._write_suite(name, claims, verdict, sorted(own_not_claimed))
+        return verdict.passed
+
+    def _write_suite(
+        self,
+        name: str,
+        claims: _Claims | None,
+        verdict: Verdict,
+        own_not_claimed: list[str],
+    ) -> None:
+        self._say(f"tck [{name}]", bold=True)
+        if not self._no_result:
+            self._say_result("conformance", verdict.conformance_passed)
+            if verdict.own:
+                self._say_result("own tests", not verdict.own_failed)
+            else:
+                self._say("  own tests: none")
+        self._write_claims(claims)
+
+        for deviation in verdict.stale_deviations:
+            self._say(
+                f"  WARNING: the basic scenario {deviation.scenario!r} passed, and "
+                f"a known deviation still names it. Remove the entry: "
+                f"{deviation.summary!r}",
+                yellow=True,
+            )
+        if not self._no_result:
+            self._say_list("failed", [describe(k) for k in verdict.failed])
+            self._say_list("did not run", [describe(k) for k in verdict.not_run])
+            self._say_list(
+                "claimed, and no canonical scenario of it ran",
+                [c.tag for c in verdict.untested],
+            )
+            self._say_list("own tests failed", verdict.own_failed)
+        self._say_list("own tests skipped as not claimed", own_not_claimed, red=False)
+
+    def _write_claims(self, claims: _Claims | None) -> None:
+        if claims is None:
+            self._say("  claimed: unknown, no tck_config was set up")
+            return
+        claimed = claims.capabilities
+        not_claimed = [
+            c.tag
+            + (f" (a MUST behind it: {MUST_BEHIND[c]})" if c in MUST_BEHIND else "")
+            for c in sorted(Capability, key=lambda c: c.tag)
+            if c not in claimed and not c.reserved and not c.inexpressible
+        ]
+        inexpressible = sorted(c.tag for c in Capability if c.inexpressible)
+        self._say(f"  backend control: {claims.control}")
+        self._say(f"  claimed: {' '.join(sorted(c.tag for c in claimed)) or '(none)'}")
+        self._say(f"  not claimed: {', '.join(not_claimed) or '(none)'}")
+        self._say(f"  not expressible in Python: {' '.join(inexpressible) or '(none)'}")
+        for deviation in claims.known_deviations:
+            about = (
+                deviation.capability.tag
+                if deviation.capability is not None
+                else repr(deviation.scenario)
+            )
+            issue = f" ({deviation.issue})" if deviation.issue else ""
+            self._say(f"  known deviation, {about}: {deviation.summary}{issue}")
+
+    def _say(self, line: str, **markup: bool) -> None:
+        self._report.append((line, markup))
+
+    def _say_result(self, what: str, passed: bool) -> None:
+        self._say(
+            f"  {what}: {'PASSED' if passed else 'FAILED'}",
+            green=passed,
+            red=not passed,
+        )
+
+    def _say_list(self, what: str, entries: list[str], red: bool = True) -> None:
+        if not entries:
+            return
+        self._say(f"  {what} ({len(entries)}):", red=red)
+        for entry in entries[:_MAX_LISTED]:
+            self._say(f"    - {entry}")
+        if len(entries) > _MAX_LISTED:
+            self._say(f"    ... and {len(entries) - _MAX_LISTED} more")
+
+
+def _worst(one: Outcome, other: Outcome | None) -> Outcome:
+    if other is None:
+        return one
+    return min(one, other, key=_SEVERITY.index)
+
+
+def _definition(
+    root: Path,
+    fixturedef: pytest.FixtureDef[typing.Any],
+    request: pytest.FixtureRequest,
+) -> str:
+    """Where a ``tck_config`` is defined, the same in every worker process.
+
+    By its source line, so that one fixture imported into several modules is one
+    definition. A closure or a parametrised fixture makes a different
+    configuration from the same line, so those say which one they are.
+    """
+    function = inspect.unwrap(fixturedef.func)
+    code = getattr(function, "__func__", function).__code__
+    path = Path(code.co_filename)
+    if path.is_relative_to(root):
+        path = path.relative_to(root)
+    where = f"{path.as_posix()}:{code.co_firstlineno}"
+    if code.co_freevars:
+        where += f" for {fixturedef.baseid or '.'}"
+    if fixturedef.params is not None:
+        where += f" [{request.param_index}]"  # type: ignore[attr-defined]
+    return where
+
+
+def _scenario_of(item: pytest.Item) -> tuple[bool, ScenarioKey] | None:
+    """Whether a collected node is a scenario of the TCK's, and which."""
+    scenario = getattr(getattr(item, "function", None), "__scenario__", None)
+    filename = getattr(getattr(scenario, "feature", None), "filename", None)
+    if scenario is None or not filename:
+        return None
+    path = Path(str(filename))
+    uri = uri_for(path)
+    if uri is None:
+        return None
+    params = getattr(getattr(item, "callspec", None), "params", {})
+    row = params.get("_pytest_bdd_example", {})
+    return is_canonical(path), (uri, str(scenario.name), tuple(row.items()))
+
+
+def _module(node_id: str) -> str:
+    return node_id.partition("::")[0]

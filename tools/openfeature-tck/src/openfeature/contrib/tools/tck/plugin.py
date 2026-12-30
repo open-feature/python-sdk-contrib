@@ -10,7 +10,7 @@ lookup. See :mod:`~.extensions`.
 
 It is also where the things a run must refuse to do quietly are checked: see
 :func:`unknown_tag_problem`, :func:`reserved_tag_problem` and
-:mod:`~.completeness`.
+:mod:`~.results`.
 """
 
 from __future__ import annotations
@@ -30,11 +30,11 @@ from .capability import (
     expired_reservations,
     unknown_capabilities,
 )
-from .completeness import PLUGIN_NAME as COMPLETENESS_PLUGIN
-from .completeness import CompletenessCheck
 from .compose import ComposeBackend, RunningBackend, run_compose_backend
 from .config import TckConfig
 from .extensions import canonical_tags, is_canonical, uri_for
+from .results import PLUGIN_NAME as RESULTS_PLUGIN
+from .results import ResultsPlugin
 from .state import TckState
 
 _STEP_MODULES = f"{__package__}.steps."
@@ -53,7 +53,7 @@ pytest_plugins = [
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Register the capability tags as markers, and the completeness check.
+    """Register the capability tags as markers, and the results plugin.
 
     pytest-bdd turns every Gherkin tag into a marker with
     ``getattr(pytest.mark, tag)`` without registering it, which raises
@@ -65,7 +65,7 @@ def pytest_configure(config: pytest.Config) -> None:
             "markers",
             f"{capability.value}: OpenFeature provider TCK capability {capability.tag}",
         )
-    config.pluginmanager.register(CompletenessCheck(config), COMPLETENESS_PLUGIN)
+    config.pluginmanager.register(ResultsPlugin(config), RESULTS_PLUGIN)
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
@@ -297,13 +297,13 @@ def _tck_suite_binding(request: pytest.FixtureRequest) -> None:
         config: TckConfig = request.getfixturevalue("tck_config")
     except pytest.FixtureLookupError:
         return
-    _completeness(request).bind(request.node.nodeid, config)
+    _results(request).bind(request.node.nodeid, config)
 
 
-def _completeness(request: pytest.FixtureRequest) -> CompletenessCheck:
+def _results(request: pytest.FixtureRequest) -> ResultsPlugin:
     return typing.cast(
-        "CompletenessCheck",
-        request.config.pluginmanager.get_plugin(COMPLETENESS_PLUGIN),
+        "ResultsPlugin",
+        request.config.pluginmanager.get_plugin(RESULTS_PLUGIN),
     )
 
 
@@ -320,12 +320,13 @@ def _tck_scenario_gate(
     The order lives in :func:`apply_scenario_gates` for the same reason: it is
     a decision, and one a test should be able to make without a session.
 
-    A skip raised here is the one kind :mod:`~.completeness` counts as run.
+    A skip raised here is the one kind :mod:`~.results` lets a canonical
+    scenario be skipped by.
     """
     try:
         apply_scenario_gates(request)
-    except pytest.skip.Exception:
-        _completeness(request).gate_skipped(request.node.nodeid)
+    except pytest.skip.Exception as skipped:
+        _results(request).gate_skipped(request.node.nodeid, str(skipped))
         raise
 
 

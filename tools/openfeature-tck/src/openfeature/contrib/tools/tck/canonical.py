@@ -1,25 +1,17 @@
-"""The canonical scenario set, and which of it a run did not execute.
+"""The canonical scenario set, as this distribution ships it.
 
-A conformance suite that goes green on scenarios it did not run is worse than no
-suite. The capability gate rules out the loud version of that -- an undeclared
-capability is reported as skipped, with its reason, never as passed -- but it
-says nothing about the quiet version, where the scenarios were never asked for in
-the first place. A ``-k`` expression, a ``-m`` filter, a ``--deselect``, a skip
-marker of one's own, a test module that stopped calling ``scenarios()`` on the
-canonical path: each of those runs less of the suite and none of them is an
-error.
-
-So the run is checked against what this distribution *ships* rather than against
-what it was asked to run. The expectation is read from the packaged feature files
-with pytest-bdd's own parser, one entry per Scenario Outline row, which is the
-granularity the runner generates. :mod:`~.completeness` compares a session
-against it.
+A run is checked against what is *shipped* rather than against what it was asked
+to run: a ``-k`` expression, a ``--deselect``, a skip marker of one's own or a
+module that stopped calling ``scenarios()`` on the canonical path each run less
+of the suite, and none of them is an error to pytest. The set is read from the
+packaged feature files with pytest-bdd's own parser, one entry per Scenario
+Outline row, which is the granularity the runner generates.
+:mod:`~.results` judges a session against it.
 """
 
 from __future__ import annotations
 
 import functools
-import os
 import typing
 
 from pytest_bdd.feature import get_feature
@@ -28,32 +20,14 @@ from .capability import Capability, capability_for_marker
 from .extensions import canonical_root, uri_for
 
 __all__ = [
-    "PARTIAL_ENV",
     "ScenarioKey",
     "canonical_capabilities",
     "canonical_scenarios",
     "describe",
-    "missing_canonical",
-    "partial_run_allowed",
 ]
 
 ScenarioKey = tuple[str, str, tuple[tuple[str, str], ...]]
 """A scenario's feature uri, its name, and its Examples row by column header."""
-
-PARTIAL_ENV = "TCK_PARTIAL"
-"""Set to acknowledge that a run is deliberately not a conformance run.
-
-For working on one scenario with ``-k`` without the check failing the run. The
-Java TCK spells the same escape hatch the same way.
-"""
-
-_TRUTHY = {"1", "true", "yes", "on"}
-
-
-def partial_run_allowed(environment: typing.Mapping[str, str] | None = None) -> bool:
-    """Whether the run has declared itself partial."""
-    source = os.environ if environment is None else environment
-    return source.get(PARTIAL_ENV, "").strip().lower() in _TRUTHY
 
 
 @functools.cache
@@ -99,13 +73,8 @@ def canonical_scenarios() -> frozenset[ScenarioKey]:
     return frozenset(canonical_capabilities())
 
 
-def missing_canonical(executed: typing.Iterable[ScenarioKey]) -> list[ScenarioKey]:
-    """The canonical scenarios not among ``executed``, in reporting order."""
-    return sorted(canonical_scenarios() - set(executed))
-
-
 def describe(key: ScenarioKey) -> str:
-    """One missing scenario, named the way a failure message should name it."""
+    """One scenario, named the way a failure message should name it."""
     uri, name, row = key
     if not row:
         return f"{uri}: {name}"

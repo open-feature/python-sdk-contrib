@@ -219,7 +219,44 @@ TckConfig(
 ```
 
 Refused before the run: no summary, naming both or neither, a claimed, reserved or inexpressible
-capability, and a scenario that is not a basic one.
+capability, and a scenario that is not a basic one. A basic scenario that passes although an entry
+still names it gives a warning naming the entry to remove; the run does not fail for it.
+
+## When a run passes
+
+The rule is [Appendix F][appendix-f]'s. A run has three parts: the **basics**, the untagged canonical
+scenarios, which always run; the **capability** scenarios, which run when all their capabilities are
+claimed and are otherwise skipped as not claimed; and your **own tests**, the extension scenarios. It
+gives two results, and the command fails when either does:
+
+| Result | Fails when |
+| --- | --- |
+| **conformance** | a basic scenario, or one whose capabilities are all claimed, failed or did not run; or a claimed capability had no canonical scenario that ran |
+| **own tests** | an extension scenario failed, or has an undefined step |
+
+The results are printed for every suite, passing or not, with the backend control and the
+capabilities claimed, not claimed — marking those with a `MUST` of the specification behind them — and
+not expressible in Python:
+
+```
+tck [flagd-rpc]
+  conformance: PASSED
+  own tests: PASSED
+  backend control: http
+  claimed: @events @object @stale
+  not claimed: @caching, @lifecycle (a MUST behind it: …), …
+  not expressible in Python: (none)
+```
+
+- **Only the capability gate may skip a canonical scenario.** `-k`, `-m`, `--deselect`, a skip marker
+  of your own or a `pytest.skip` from a fixture each leave scenarios not run, and there is no switch
+  that lets such a run pass: run one scenario to debug it, and read a red result. The check cannot see
+  a module that is never collected: one that skips itself with `pytest.skip(allow_module_level=True)`,
+  or one `collect_ignore` names.
+- **A failure stays a failure.** An `xfail` marker on a canonical scenario, a failing hook or
+  teardown, and an attempt `pytest-rerunfailures` retried all fail the run.
+- **No result is not a pass.** A backend or `tck_config` that cannot be set up, or scenarios that
+  cannot be read, print `NO RESULT` and fail the command.
 
 ## Running it
 
@@ -238,16 +275,7 @@ test-tck-collect = "pytest tests/tck --collect-only -q"
 ```
 
 Put a comment above them saying why, so the exclusion cannot read as an oversight, and record the
-current tally where a reviewer will see it — **read the tally rather than the green check**, since a
-conformance suite carries failures by design. Both adoptions here do exactly that.
-
-**A run that leaves canonical scenarios out fails.** Every suite has to execute all of them: `-k`,
-`-m`, `--deselect`, a skip marker of your own or a `pytest.skip` from a fixture each leave some out
-without being an error to pytest. A skip from the capability gate counts, since the scenario was asked
-and says why not; your extension scenarios neither count nor close a gap. To work on one scenario, set
-`TCK_PARTIAL=1`, which lists what was left out without failing the run. The check cannot see a module
-that is never collected: one that skips itself with `pytest.skip(allow_module_level=True)`, or one
-`collect_ignore` names.
+current result where a reviewer will see it. Both adoptions here do exactly that.
 
 In this repository CI also runs every provider's suite, outside the default build, as a job of its
 own named `<provider> / tck`. A provider is picked up by having a `tests/tck` folder, and its job only
@@ -385,11 +413,11 @@ the scenario ends — requirement 2.5.3 makes that harmless — and a direct cal
 **Every scenario's provider is replaced by a no-op when the scenario ends**, which shuts it down
 before the next one prepares the backend. `new_provider` should build a fresh instance each time.
 
-**What the SDK's `InMemoryProvider` lacks** is why the self-tests declare less than they otherwise
+**What the SDK's `InMemoryProvider` lacks** is why the self-tests claim less than they otherwise
 would: it never reads `InMemoryFlag.state`
 ([python-sdk#627](https://github.com/open-feature/python-sdk/issues/627)), and hands each variant back
 untouched, so it does not attempt numeric coercion at all — a permitted choice rather than a defect,
-and the reason `@numeric-coercion` is simply not declared there.
+and the reason `@numeric-coercion` is simply not claimed there.
 
 ## Contributing
 
