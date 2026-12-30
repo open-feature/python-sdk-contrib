@@ -16,7 +16,6 @@ import pytest
 from openfeature.client import OpenFeatureClient
 from openfeature.contrib.tools.tck import (
     BackendType,
-    Capability,
     ControllableInMemoryProvider,
     TckConfig,
     TckState,
@@ -54,7 +53,6 @@ def _state(metadata: FlagMetadata | None = None) -> TckState:
         name="metadata-steps",
         control=_NoControl(),
         new_provider=lambda: ControllableInMemoryProvider(canonical_flag_set()),
-        capabilities={Capability.EVENTS},
     )
     state = TckState(config=config)
     state.flag_key = "metadata-flag"

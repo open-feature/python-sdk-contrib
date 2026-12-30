@@ -28,7 +28,6 @@ from pathlib import Path
 import pytest
 
 from openfeature.contrib.tools.tck import (
-    DECLARABLE_CAPABILITIES,
     DEFAULT_BACKEND_TYPE,
     INEXPRESSIBLE_CAPABILITIES,
     RESERVED_CAPABILITIES,
@@ -51,6 +50,7 @@ from openfeature.contrib.tools.tck.capability import (
     expired_reservations,
     unknown_capabilities,
 )
+from openfeature.contrib.tools.tck.config import untestable_problems
 from openfeature.contrib.tools.tck.extensions import canonical_tags
 
 
@@ -83,29 +83,19 @@ def _config(**overrides: typing.Any) -> TckConfig:
     return TckConfig(**settings)
 
 
+def _claimable() -> frozenset[Capability]:
+    return frozenset(c for c in Capability if not c.reserved and not c.inexpressible)
+
+
 # -- the vocabulary ----------------------------------------------------------
 
 
-def test_every_capability_is_declarable_reserved_or_inexpressible() -> None:
-    """Three sets, one enum, and no member in two of them or in none.
-
-    ``DECLARABLE_CAPABILITIES`` is derived from the other two rather than listed
-    beside them, so this is really a check that the derivation is the one the
-    documentation promises. It is worth pinning precisely because the third set
-    is empty here: a derivation that quietly dropped it would look right in
-    Python forever and be wrong the day an entry is added.
-
-    Nothing may be both reserved and inexpressible. A reservation says no
-    scenario anywhere carries the tag; inexpressibility says the scenarios exist
-    and this SDK cannot put their question. The second presupposes what the first
-    denies.
+def test_reserved_and_inexpressible_capabilities_do_not_overlap() -> None:
+    """A reservation says no scenario anywhere carries the tag; inexpressibility
+    says the scenarios exist and this SDK cannot put their question. The second
+    presupposes what the first denies.
     """
     inexpressible = frozenset(INEXPRESSIBLE_CAPABILITIES)
-    assert frozenset(Capability) == (
-        DECLARABLE_CAPABILITIES | RESERVED_CAPABILITIES | inexpressible
-    )
-    assert not DECLARABLE_CAPABILITIES & RESERVED_CAPABILITIES
-    assert not DECLARABLE_CAPABILITIES & inexpressible
     assert not RESERVED_CAPABILITIES & inexpressible
     assert RESERVED_CAPABILITIES, "the whole rule is vacuous if nothing is reserved"
 
@@ -136,7 +126,7 @@ def test_a_reserved_capability_is_one_no_canonical_scenario_carries() -> None:
         "the canonical assets now carry a reserved tag, so it can be verified "
         "and should be declarable"
     )
-    for capability in DECLARABLE_CAPABILITIES:
+    for capability in _claimable():
         assert capability.tag in carried, (
             f"{capability.tag} is declarable but no canonical scenario carries "
             f"it, so declaring it would be a claim nothing examines"
@@ -167,6 +157,15 @@ def test_the_packaged_tags_are_read_off_tag_lines_and_not_out_of_prose() -> None
         if "@caching" in feature.read_text(encoding="utf-8")
     ]
     assert mentions, "nothing mentions @caching any more, so this proves nothing"
+
+
+def test_a_claimable_capability_that_gates_nothing_fails_the_run() -> None:
+    carried = canonical_tags()
+
+    assert plugin.idle_capability_problem(carried) is None
+    problem = plugin.idle_capability_problem(carried - {"@stale"})
+    assert problem is not None
+    assert problem.startswith("@stale can be claimed")
 
 
 def test_a_reservation_expires_when_a_scenario_carries_it() -> None:
@@ -457,36 +456,58 @@ def test_a_tag_maps_onto_the_capability_it_gates() -> None:
 # -- declaring a capability set ----------------------------------------------
 
 
-def test_the_default_is_every_declarable_capability() -> None:
-    """And so cannot pick up a reserved tag on the way past.
+def test_nothing_is_claimed_by_default() -> None:
+    config = TckConfig(
+        name="stub",
+        control=_StubControl(),
+        new_provider=lambda: None,  # type: ignore[arg-type,return-value]
+    )
 
-    "Declare everything, then narrow it" is the advice, which makes the default
-    the one place a reserved tag would otherwise get declared by accident. One
-    implementation's published report asserts ``@targeting`` and ``@caching``
-    for precisely that reason -- back when both were reserved.
-    """
-    # Not routed through ``_config``, which narrows the set: the field default is
-    # the whole point of this one. It needs an unavailable-provider factory
-    # because ``@unavailable`` is declarable, so the default declares it.
-    settings: dict[str, typing.Any] = {
-        "name": "stub",
-        "control": _StubControl(),
-        "new_provider": lambda: None,
-        "new_unavailable_provider": lambda: None,
-    }
-    declared = TckConfig(**settings).capabilities
-    assert declared == DECLARABLE_CAPABILITIES
-    for capability in RESERVED_CAPABILITIES:
-        assert capability not in declared
+    assert config.capabilities == frozenset()
+
+
+@pytest.mark.parametrize(
+    ("claimed", "add"),
+    [
+        ({Capability.EVENTS}, "@configuration-change or @stale"),
+        ({Capability.STALE}, "@events"),
+        ({Capability.UNAVAILABLE_INIT}, "@lifecycle"),
+        ({Capability.REINITIALIZATION}, "@lifecycle"),
+        ({Capability.FULLY_TYPED_VALUES}, "@string-typing"),
+    ],
+)
+def test_a_claim_nothing_can_test_is_refused(
+    claimed: set[Capability], add: str
+) -> None:
+    with pytest.raises(ValueError) as raised:
+        _config(capabilities=claimed, new_unavailable_provider=lambda: None)
+
+    message = str(raised.value)
+    assert "no canonical scenario can test it" in message
+    assert f"Claim {add} as well" in message
+
+
+def test_every_claim_the_refusal_suggests_is_accepted() -> None:
+    """Derived from the assets: for each capability, what it says to add works."""
+    for capability in _claimable():
+        claimed = {capability}
+        for _ in range(3):
+            problems = untestable_problems(claimed)
+            if not problems:
+                break
+            suggested = problems[0].split("Claim ")[1].split(" as well")[0]
+            first = suggested.split(" or ")[0].split(" and ")
+            claimed |= {Capability(tag.removeprefix("@")) for tag in first}
+        assert not untestable_problems(claimed), capability
 
 
 def test_a_capability_set_is_normalised_however_it_was_written() -> None:
     """A list, a set or a generator all arrive as the same frozenset."""
-    expected = frozenset({Capability.EVENTS, Capability.OBJECT})
+    expected = frozenset({Capability.VARIANTS, Capability.OBJECT})
     written = [
-        [Capability.EVENTS, Capability.OBJECT, Capability.EVENTS],
-        {Capability.EVENTS, Capability.OBJECT},
-        (c for c in (Capability.EVENTS, Capability.OBJECT)),
+        [Capability.VARIANTS, Capability.OBJECT, Capability.VARIANTS],
+        {Capability.VARIANTS, Capability.OBJECT},
+        (c for c in (Capability.VARIANTS, Capability.OBJECT)),
     ]
     for capabilities in written:
         assert _config(capabilities=capabilities).capabilities == expected
@@ -524,8 +545,8 @@ def test_the_refusal_says_what_may_be_declared_instead() -> None:
     with pytest.raises(ValueError) as raised:
         _config(capabilities={reserved})
     message = str(raised.value)
-    assert "DECLARABLE_CAPABILITIES" in message
-    for capability in DECLARABLE_CAPABILITIES:
+    assert "can be claimed are" in message
+    for capability in _claimable():
         assert capability.tag in message
 
 
@@ -679,7 +700,7 @@ def test_the_skip_reason_says_no_provider_here_could_have_been_asked(
         [Capability.EVENTS], _config(capabilities=frozenset())
     )
     assert declined is not None
-    assert "provider does not declare capability @events" in declined
+    assert "not claimed: @events" in declined
     assert declined != reason
 
 
@@ -695,7 +716,7 @@ def test_the_undeclared_reason_does_not_depend_on_the_order_of_the_tags() -> Non
 
     assert one_way == other_way
     assert one_way is not None
-    assert "provider does not declare capability @events" in one_way
+    assert "not claimed: @events" in one_way
 
 
 def test_the_gate_prefers_the_language_reason_over_the_declaration_one(
@@ -745,8 +766,8 @@ def test_the_gate_still_skips_for_a_declaration_nobody_made() -> None:
         plugin.capability_gate(typing.cast("pytest.FixtureRequest", request))
 
     message = str(raised.value)
-    assert "provider does not declare capability @events" in message
-    assert "Declared: @object" in message
+    assert "not claimed: @events" in message
+    assert "Claimed: @object" in message
 
 
 # -- acknowledging a gap -----------------------------------------------------

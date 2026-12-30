@@ -37,7 +37,7 @@ def tck_config():
         name="partial",
         control=control,
         new_provider=control.new_provider,
-        capabilities={Capability.EVENTS, Capability.OBJECT},
+        capabilities={Capability.OBJECT},
     )
 
 
@@ -274,7 +274,7 @@ from pytest_bdd import scenarios
 
 from openfeature.contrib.tools.tck import Capability, feature_paths
 
-tck_config = make({Capability.EVENTS})
+tck_config = make({Capability.OBJECT})
 scenarios(*feature_paths())
 """
     (tmp_path / "test_second.py").write_text(module, encoding="utf-8")

@@ -26,7 +26,6 @@ import pytest
 from openfeature import api
 from openfeature.contrib.tools.tck import (
     BackendType,
-    Capability,
     TckConfig,
     TckState,
     canonical_flag_set,
@@ -111,7 +110,6 @@ def state(provider: RecordingProvider) -> Iterator[TckState]:
         name="lifecycle-steps",
         control=_NoControl(),
         new_provider=lambda: provider,
-        capabilities={Capability.EVENTS},
     )
     state = TckState(config=config)
     a_stable_provider(state)

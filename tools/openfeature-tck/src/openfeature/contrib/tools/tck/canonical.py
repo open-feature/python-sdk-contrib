@@ -24,11 +24,13 @@ import typing
 
 from pytest_bdd.feature import get_feature
 
+from .capability import Capability, capability_for_marker
 from .extensions import canonical_root, uri_for
 
 __all__ = [
     "PARTIAL_ENV",
     "ScenarioKey",
+    "canonical_capabilities",
     "canonical_scenarios",
     "describe",
     "missing_canonical",
@@ -55,30 +57,46 @@ def partial_run_allowed(environment: typing.Mapping[str, str] | None = None) -> 
 
 
 @functools.cache
-def canonical_scenarios() -> frozenset[ScenarioKey]:
-    """Every scenario the packaged feature files define, row by row.
+def canonical_capabilities() -> typing.Mapping[ScenarioKey, frozenset[Capability]]:
+    """Every scenario the packaged feature files define, row by row, with the
+    capabilities that gate it.
 
-    Empty when the assets are not reachable as files, which a caller has to read
-    as "cannot tell" rather than as a set with nothing in it.
+    Read with the runner's own parser, so a tag on an Examples block or a rule
+    counts exactly as the runner counts it. Empty when the assets are not
+    reachable as files, which a caller has to read as "cannot tell" rather than
+    as a set with nothing in it.
     """
     root = canonical_root()
     if root is None or not root.is_dir():
-        return frozenset()
+        return {}
 
-    keys: set[ScenarioKey] = set()
+    scenarios: dict[ScenarioKey, frozenset[Capability]] = {}
     for path in sorted(root.rglob("*.feature")):
         uri = uri_for(path)
         if uri is None:  # pragma: no cover - every file under the root has one
             continue
         feature = get_feature(str(path.parent), path.name)
         for name, template in feature.scenarios.items():
-            rows: list[dict[str, str]] = [
-                context
+            tags = feature.tags | template.tags
+            if template.rule is not None:
+                tags |= template.rule.tags
+            rows = [
+                (context, tags | examples.tags)
                 for examples in template.examples
                 for context in examples.as_contexts()
             ]
-            keys.update((uri, name, tuple(row.items())) for row in rows or [{}])
-    return frozenset(keys)
+            for row, row_tags in rows or [({}, tags)]:
+                scenarios[(uri, name, tuple(row.items()))] = frozenset(
+                    capability
+                    for tag in row_tags
+                    if (capability := capability_for_marker(tag)) is not None
+                )
+    return scenarios
+
+
+def canonical_scenarios() -> frozenset[ScenarioKey]:
+    """Every scenario the packaged feature files define, row by row."""
+    return frozenset(canonical_capabilities())
 
 
 def missing_canonical(executed: typing.Iterable[ScenarioKey]) -> list[ScenarioKey]:

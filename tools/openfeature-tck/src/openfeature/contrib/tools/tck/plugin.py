@@ -97,6 +97,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     for problem in (
         unknown_tag_problem(canonical),
         reserved_tag_problem(carried | canonical),
+        idle_capability_problem(canonical),
     ):
         if problem is not None:
             raise pytest.UsageError(problem)
@@ -159,6 +160,30 @@ def unknown_tag_problem(canonical: Iterable[str]) -> str | None:
         f"capability table, and nothing else here has to change. If the tag is "
         f"not a capability at all, it does not belong on a canonical scenario "
         f"and the specification is where that is fixed."
+    )
+
+
+def idle_capability_problem(canonical: Iterable[str]) -> str | None:
+    """Refuse a capability that can be claimed and gates no canonical scenario.
+
+    Either the assets are not the ones this package thinks it shipped, or a
+    capability has outlived its scenarios. Silent for assets that cannot be
+    read, which fails the run elsewhere.
+    """
+    carried = set(canonical)
+    if not carried:
+        return None
+    idle = sorted(
+        c.tag
+        for c in Capability
+        if not c.reserved and not c.inexpressible and c.tag not in carried
+    )
+    if not idle:
+        return None
+    return (
+        f"{' '.join(idle)} can be claimed and no canonical scenario carries it, "
+        f"so a provider claiming it would be told nothing. The packaged assets "
+        f"and the Capability enum disagree"
     )
 
 
@@ -419,9 +444,10 @@ def inexpressible_skip_reason(gated: Iterable[Capability]) -> str | None:
         reason = capability.inexpressible_reason
         if reason is not None:
             return (
-                f"{capability.tag} cannot be expressed by this SDK, so no provider "
-                f"in this language can be asked: {reason}. Nothing about the "
-                f"provider under test follows from this skip"
+                f"not expressible in Python: {capability.tag} cannot be expressed "
+                f"by this SDK, so no provider in this language can be asked: "
+                f"{reason}. Nothing about the provider under test follows from "
+                f"this skip"
             )
     return None
 
@@ -431,21 +457,18 @@ def undeclared_skip_reason(
 ) -> str | None:
     """Why this provider is not being asked these scenarios, or ``None``.
 
-    The other half of the pair, and the one that *is* about the provider: it
-    declined, and the declaration it did make is quoted so a reader can see what
-    was claimed instead.
-
-    Deterministic when more than one is undeclared, as
-    :func:`inexpressible_skip_reason` is: pytest-bdd applies a scenario's tags
-    from a set, so the order of the markers differs from run to run.
+    The other half of the pair, and the one that *is* about the provider: it did
+    not claim what the scenario needs. Every capability missing is named, sorted,
+    since pytest-bdd applies a scenario's tags from a set and the markers come
+    off a node in a different order from run to run.
     """
-    for capability in sorted(gated, key=lambda c: c.tag):
-        if not config.declares(capability):
-            return (
-                f"provider does not declare capability {capability.tag}. "
-                f"Declared: {' '.join(config.sorted_capabilities) or '(none)'}"
-            )
-    return None
+    missing = sorted({c.tag for c in gated if not config.declares(c)})
+    if not missing:
+        return None
+    return (
+        f"not claimed: {' '.join(missing)}. "
+        f"Claimed: {' '.join(config.sorted_capabilities) or '(none)'}"
+    )
 
 
 def adopter_tag_gate(request: pytest.FixtureRequest) -> None:

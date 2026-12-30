@@ -15,7 +15,6 @@ import pytest
 from openfeature import api
 from openfeature.contrib.tools.tck import (
     BackendType,
-    Capability,
     TckConfig,
     TckState,
     canonical_flag_set,
@@ -85,7 +84,6 @@ def state_for() -> Iterator[State]:
             control=_NoControl(),
             new_provider=lambda: provider,
             new_unavailable_provider=lambda: provider,
-            capabilities={Capability.EVENTS, Capability.UNAVAILABLE_INIT},
         )
         states.append(TckState(config=config))
         return states[-1]

@@ -50,7 +50,7 @@ def tck_config(tck_backend: RunningBackend):
             host=tck_backend.endpoint.host,
             port=tck_backend.endpoint.port(8013),
         ),
-        capabilities={Capability.EVENTS, Capability.OBJECT},
+        capabilities={Capability.OBJECT, Capability.VARIANTS},
     )
 
 
@@ -82,7 +82,7 @@ def tck_config():
         name="my-provider",
         control=control,
         new_provider=control.new_provider,
-        capabilities={Capability.EVENTS, Capability.OBJECT},
+        capabilities={Capability.OBJECT, Capability.VARIANTS},
     )
 ```
 
@@ -95,7 +95,7 @@ controls shipped here state which path they took through a `backend_type` proper
 which resolves an absent one to `"custom"` and never infers one from the concrete type. So a custom
 control that says nothing reports the weakest honest claim instead of a normative path it may not
 have taken. A backend-less one does not implement `ConnectionControl`, so `STALE` and
-`UNAVAILABLE_INIT` go undeclared and their scenarios skip.
+`UNAVAILABLE_INIT` go unclaimed and their scenarios skip.
 
 ## The options
 
@@ -107,7 +107,7 @@ have taken. A backend-less one does not implement `ConnectionControl`, so `STALE
 | `control` | yes | — | the `BackendControl` the scenarios drive the backend through |
 | `new_provider` | yes | — | builds the provider under test, configured but uninitialised. Called **once per scenario**, because the mapped ports do not exist until the stack is up |
 | `new_unavailable_provider` | no | `None` | builds a provider pointed at a closed port, for the initialisation-failure scenarios. Needed only if `capabilities` includes `UNAVAILABLE_INIT`; give it a short connection deadline. The suite does not wait for it at registration, so the scenario's `within` bound measures the failure; await the error event before evaluating |
-| `capabilities` | no | `DECLARABLE_CAPABILITIES` | which optional parts of the contract this provider supports |
+| `capabilities` | no | none | the optional parts of the contract this provider claims; see [Claiming capabilities](#claiming-capabilities) |
 | `include_tags` | no | `()` | adopter tags an **extension** scenario must carry to run. A filter: while it is set, an untagged extension scenario is skipped too |
 | `exclude_tags` | no | `()` | adopter tags whose **extension** scenarios are skipped, naming the tag in the reason. Wins over `include_tags` |
 | `known_deviations` | no | `()` | gaps the provider is known to have |
@@ -148,15 +148,15 @@ def tck_backend():
     yield from run_compose_backend(ComposeBackend(...))
 ```
 
-## Declaring capabilities
+## Claiming capabilities
 
 Each scenario exercising an optional part of the contract carries a Gherkin tag, pytest-bdd turns it
-into a marker, and a provider declares what it supports. **An undeclared capability's scenarios are
-reported as skipped with the reason — never as passed:**
+into a marker, and a provider claims what it supports. **Nothing is claimed by default**, and there is
+no helper that claims everything: write the list out. A scenario runs only if all its capabilities are
+claimed; **the others are reported as skipped, not claimed, naming the capability — never as passed:**
 
 ```
-SKIPPED provider does not declare capability @stale.
-        Declared: @events @large-integers @object @variants
+SKIPPED not claimed: @stale. Claimed: @events @configuration-change @object
 ```
 
 | Capability | Tag | Meaning |
@@ -176,24 +176,24 @@ SKIPPED provider does not declare capability @stale.
 | `Capability.REINITIALIZATION` | `@reinitialization` | can be initialised again after `shutdown` |
 | `Capability.TARGETING` | `@targeting` | resolves differently for a matching evaluation context |
 | `Capability.STANDARD_REASONS` | `@standard-reasons` | uses the standard resolution reasons with their standard meanings |
-| `Capability.CACHING` | `@caching` | reserved; **not declarable** — no scenarios yet |
+| `Capability.CACHING` | `@caching` | reserved; **cannot be claimed** — no scenarios yet |
 
-Untagged scenarios are mandatory and always run. `capabilities` defaults to
-`DECLARABLE_CAPABILITIES`; narrow it rather than widen it. Tags compose, so declaring
-`@reinitialization` without the `@lifecycle` its feature carries leaves that scenario skipped, and
-`@fully-typed-values` without `@string-typing` runs nothing at all.
-**What counts as "cannot do" is [Appendix F][appendix-f]'s rules for declaring**; the adoptions here
-cite them rather than restating them, and so should yours.
+Untagged scenarios are the **basics**: they always run, whatever is claimed. Tags compose, so
+`@reinitialization` needs the `@lifecycle` its feature carries, and `@fully-typed-values` needs
+`@string-typing`. A claim no canonical scenario can test is refused before the run, naming what to add:
+`@events` alone runs nothing, since its scenarios also need `@stale` or `@configuration-change`.
+**Claim what the provider supports, all of it**, decided by running the suite rather than by reading the
+provider's source; [Appendix F][appendix-f] has the rules, and the adoptions here cite them.
 
-`TckConfig` refuses two declarations at construction rather than letting them reach a report: a
-**reserved** capability, which no scenario carries, and one this language's SDK **cannot express** —
-the two errors and the two skip reasons deliberately differ, and a scenario arriving with a reserved
-tag fails the run. So does a canonical scenario carrying a tag this table does not have: an unknown
+`TckConfig` also refuses, at construction, a **reserved** capability, which no scenario carries, and
+one this language's SDK **cannot express**, whose scenarios are reported as not expressible in Python
+rather than as not claimed. A scenario arriving with a reserved tag fails the run, and so does a
+capability that no canonical scenario carries. So does a canonical scenario carrying a tag this table does not have: an unknown
 tag gates nothing, so its scenarios stay mandatory for every adopter, and the suite would go on
 demanding a behaviour the specification has just made optional.
 `INEXPRESSIBLE_CAPABILITIES` is **empty in Python**, measured rather than assumed:
 `int` is arbitrary-precision and the integer and float accessors reach separate provider methods, so
-both tags are ordinary declarable capabilities here.
+both tags can be claimed here.
 
 ### Known deviations
 

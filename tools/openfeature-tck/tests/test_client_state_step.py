@@ -10,7 +10,6 @@ import pytest
 from openfeature import api
 from openfeature.contrib.tools.tck import (
     BackendType,
-    Capability,
     TckConfig,
     TckState,
     canonical_flag_set,
@@ -49,7 +48,6 @@ def state(provider: InMemoryProvider) -> Iterator[TckState]:
             name="client-state-step",
             control=_NoControl(),
             new_provider=lambda: provider,
-            capabilities={Capability.EVENTS},
             ready_timeout=1.0,
         )
     )

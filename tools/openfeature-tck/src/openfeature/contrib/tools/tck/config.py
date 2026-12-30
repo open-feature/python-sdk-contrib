@@ -8,7 +8,12 @@ from dataclasses import dataclass, field
 
 from openfeature.provider import FeatureProvider
 
-from .capability import DECLARABLE_CAPABILITIES, Capability, capability_for_tag
+from .canonical import canonical_capabilities
+from .capability import (
+    INEXPRESSIBLE_CAPABILITIES,
+    Capability,
+    capability_for_tag,
+)
 from .control import BackendControl
 
 __all__ = ["KnownDeviation", "ProviderFactory", "TckConfig"]
@@ -171,21 +176,21 @@ class TckConfig:
     skipped with the reason reported.
     """
 
-    capabilities: Collection[Capability] = field(default=DECLARABLE_CAPABILITIES)
-    """Which optional parts of the provider contract this provider supports.
+    capabilities: Collection[Capability] = field(default=frozenset())
+    """The optional parts of the provider contract this provider claims.
 
-    Scenarios tagged with an undeclared capability are reported as skipped with
-    the reason, never as passed. Defaults to
-    :data:`~.capability.DECLARABLE_CAPABILITIES`; narrowing it surfaces gaps
-    where widening towards it hides them.
+    **Nothing is claimed by default.** A canonical scenario tagged with a
+    capability runs only if all its capabilities are claimed, and is otherwise
+    reported as skipped, not claimed. Claim what the provider supports, written
+    out: the basics, the untagged scenarios, run whatever is claimed.
 
     Typed as a ``Collection`` so that a set literal, a list or a generator all
     behave identically -- it is normalised to a frozenset on construction.
 
-    A reserved capability named here is rejected at construction, and so is one
-    this language's SDK cannot put the question for at all. The two refusals are
-    deliberately not the same message: see :func:`reserved_problems` and
-    :func:`inexpressible_problems`.
+    Refused at construction: a reserved capability, one this language's SDK
+    cannot express, and a claim no canonical scenario can test without another
+    -- ``@events`` alone, whose scenarios all need ``@stale`` or
+    ``@configuration-change`` as well.
     """
 
     include_tags: Collection[str] = ()
@@ -307,6 +312,7 @@ class TckConfig:
 
         problems.extend(reserved_problems(self.capabilities))
         problems.extend(inexpressible_problems(self.capabilities))
+        problems.extend(untestable_problems(self.capabilities))
         problems.extend(deviation_problems(self.known_deviations))
         problems.extend(tag_selection_problems(self.include_tags, self.exclude_tags))
 
@@ -363,14 +369,58 @@ def reserved_problems(declared: Iterable[Capability]) -> list[str]:
     )
     if not reserved:
         return []
-    declarable = " ".join(sorted(c.tag for c in DECLARABLE_CAPABILITIES))
+    claimable = " ".join(
+        sorted(
+            c.tag
+            for c in Capability
+            if not c.reserved and c not in INEXPRESSIBLE_CAPABILITIES
+        )
+    )
     return [
-        f"reserved capabilities {' '.join(sorted(set(reserved)))} cannot be declared: "
+        f"reserved capabilities {' '.join(sorted(set(reserved)))} cannot be claimed: "
         f"no scenario carries them, so the claim cannot be verified, cannot produce a "
         f"skip, and would tell a reader of the report only that something was claimed "
-        f"and nothing examined. The declarable capabilities, which is what "
-        f"DECLARABLE_CAPABILITIES holds, are {declarable}"
+        f"and nothing examined. The capabilities that can be claimed are {claimable}"
     ]
+
+
+def untestable_problems(declared: Iterable[Capability]) -> list[str]:
+    """Refuse a claim that no canonical scenario can test.
+
+    A scenario runs only when all its capabilities are claimed, so a capability
+    whose every scenario needs another one, unclaimed, is claimed and never
+    examined. Derived from the packaged feature files, and each message names
+    the smallest addition that would make it testable.
+    """
+    try:
+        scenarios = set(canonical_capabilities().values())
+    except Exception:  # an unreadable set of scenarios fails the run itself
+        return []
+
+    claimed = {c for c in declared if isinstance(c, Capability) and not c.reserved}
+    problems: list[str] = []
+    for capability in sorted(claimed, key=lambda c: c.tag):
+        needed = [
+            tags - claimed
+            for tags in scenarios
+            if capability in tags and not tags & set(INEXPRESSIBLE_CAPABILITIES)
+        ]
+        if not needed or frozenset() in needed:
+            continue
+        fewest = min(len(missing) for missing in needed)
+        additions = sorted(
+            {
+                " and ".join(sorted(c.tag for c in missing))
+                for missing in needed
+                if len(missing) == fewest
+            }
+        )
+        problems.append(
+            f"{capability.tag} is claimed, and no canonical scenario can test it: "
+            f"every scenario tagged with it needs a capability that is not claimed. "
+            f"Claim {' or '.join(additions)} as well, or do not claim it"
+        )
+    return problems
 
 
 def inexpressible_problems(declared: Iterable[Capability]) -> list[str]:

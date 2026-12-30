@@ -93,7 +93,7 @@ def tck_config():
         name="selective",
         control=control,
         new_provider=control.new_provider,
-        capabilities={{Capability.EVENTS, Capability.OBJECT}},
+        capabilities={{Capability.OBJECT}},
         include_tags=("{included}",),
         exclude_tags=("{excluded}",),
     )
@@ -298,7 +298,7 @@ def test_a_deselected_scenario_is_not_reported_as_a_withheld_capability(
 
     assert doubly.status == "skipped", doubly
     assert "none of the tags this adoption includes" in doubly.message
-    assert "does not declare capability" not in doubly.message
+    assert "not claimed" not in doubly.message
 
 
 def test_the_language_wide_reason_outranks_a_tag_selection(

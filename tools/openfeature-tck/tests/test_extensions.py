@@ -104,7 +104,7 @@ def tck_config():
         name="{name}",
         control=control,
         new_provider=control.new_provider,
-        capabilities={{Capability.EVENTS, Capability.OBJECT}},
+        capabilities={{Capability.OBJECT}},
     )
 
 

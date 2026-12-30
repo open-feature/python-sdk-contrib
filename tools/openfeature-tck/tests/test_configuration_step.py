@@ -20,7 +20,6 @@ from openfeature import api
 from openfeature.contrib.tools.tck import (
     BackendControl,
     BackendType,
-    Capability,
     ControllableInMemoryProvider,
     TckConfig,
     TckState,
@@ -80,7 +79,6 @@ def _state(control: BackendControl, calls: list[str]) -> TckState:
         name="configuration-step",
         control=control,
         new_provider=new_provider,
-        capabilities={Capability.EVENTS},
     )
     return TckState(config=config)
 

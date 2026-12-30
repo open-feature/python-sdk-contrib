@@ -16,7 +16,6 @@ import pytest
 
 from openfeature.contrib.tools.tck import (
     BackendType,
-    Capability,
     ControllableInMemoryProvider,
     TckConfig,
     TckState,
@@ -53,7 +52,6 @@ def state() -> TckState:
         name="context-steps",
         control=_NoControl(),
         new_provider=lambda: ControllableInMemoryProvider(canonical_flag_set()),
-        capabilities={Capability.EVENTS},
     )
     return TckState(config=config)
 

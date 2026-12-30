@@ -14,17 +14,19 @@ class Capability(str, Enum):
     """An optional part of the OpenFeature provider contract.
 
     Not every provider implements every part of the specification, so each
-    declares what it supports through :attr:`TckConfig.capabilities`.
+    claims what it supports through :attr:`TckConfig.capabilities`, and nothing
+    is claimed by default.
 
     Every capability corresponds to exactly one Gherkin tag. pytest-bdd turns
-    those tags into pytest markers, and a scenario carrying a marker whose
-    capability was not declared is skipped with the reason reported -- never
-    passed. Scenarios with no capability tag are mandatory and always run.
+    those tags into pytest markers, and a scenario runs only if every capability
+    it is tagged with is claimed; otherwise it is skipped as not claimed, naming
+    the capability. Scenarios with no capability tag are the basics, which always
+    run.
 
-    Two kinds of capability are refused rather than declared:
+    Two kinds of capability cannot be claimed:
     :data:`RESERVED_CAPABILITIES`, which no scenario carries yet, and
     :data:`INEXPRESSIBLE_CAPABILITIES`, whose question this language's SDK
-    cannot put at all. :data:`DECLARABLE_CAPABILITIES` is what is left.
+    cannot put at all.
 
     `Appendix F
     <https://github.com/open-feature/spec/blob/main/specification/appendix-f-provider-conformance.md>`_
@@ -236,22 +238,6 @@ satisfy it. One that gets the answer wrong belongs in a
 
 Never overlaps :data:`RESERVED_CAPABILITIES`: a tag no scenario carries is
 reserved, whatever any SDK could express about it.
-"""
-
-DECLARABLE_CAPABILITIES: frozenset[Capability] = (
-    frozenset(Capability)
-    - RESERVED_CAPABILITIES
-    - frozenset(INEXPRESSIBLE_CAPABILITIES)
-)
-"""Every capability an adoption may declare: the vocabulary minus what is refused.
-
-A reasonable starting point for a new adoption: declare everything, run the
-suite, and remove only what the provider genuinely cannot do. Narrowing from this
-set surfaces gaps; widening towards it hides them.
-
-Derived rather than listed, and named for what it is rather than for "all",
-because a declare-everything convenience is how a reserved or inexpressible tag
-reaches a report by accident.
 """
 
 _BY_MARKER: dict[str, Capability] = {c.value: c for c in Capability}

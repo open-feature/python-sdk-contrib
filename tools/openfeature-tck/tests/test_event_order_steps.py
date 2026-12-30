@@ -20,7 +20,6 @@ import pytest
 from openfeature.client import OpenFeatureClient
 from openfeature.contrib.tools.tck import (
     BackendType,
-    Capability,
     ControllableInMemoryProvider,
     TckConfig,
     TckState,
@@ -87,7 +86,6 @@ def state() -> TckState:
         name="event-order-steps",
         control=_NoControl(),
         new_provider=lambda: ControllableInMemoryProvider(canonical_flag_set()),
-        capabilities={Capability.EVENTS},
         event_timeout=0.2,
     )
     state = TckState(config=config)

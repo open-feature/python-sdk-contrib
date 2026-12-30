@@ -11,7 +11,6 @@ import pytest
 from openfeature import api
 from openfeature.contrib.tools.tck import (
     BackendType,
-    Capability,
     TckConfig,
     TckState,
     canonical_flag_set,
@@ -66,7 +65,6 @@ def state_for() -> Iterator[State]:
                 name="scenario-teardown",
                 control=_NoControl(),
                 new_provider=lambda: provider,
-                capabilities={Capability.EVENTS},
                 ready_timeout=1.0,
             )
         )

@@ -34,7 +34,7 @@ against the same canonical flag set, that every other language's TCK runs.
                 host=tck_backend.endpoint.host,
                 port=tck_backend.endpoint.port(8013),
             ),
-            capabilities={Capability.EVENTS, Capability.OBJECT},
+            capabilities={Capability.OBJECT, Capability.VARIANTS},
         )
 
     scenarios(*feature_paths())
@@ -54,7 +54,7 @@ tooling::
             name="my-provider",
             control=control,
             new_provider=control.new_provider,
-            capabilities={Capability.EVENTS, Capability.OBJECT},
+            capabilities={Capability.OBJECT, Capability.VARIANTS},
         )
 
 ``scenarios()`` is pytest-bdd's own, called directly rather than wrapped: it
@@ -77,7 +77,6 @@ from __future__ import annotations
 import importlib.resources
 
 from .capability import (
-    DECLARABLE_CAPABILITIES,
     INEXPRESSIBLE_CAPABILITIES,
     RESERVED_CAPABILITIES,
     Capability,
@@ -122,7 +121,6 @@ from .state import TckState
 
 __all__ = [
     "CHANGING_FLAG_KEY",
-    "DECLARABLE_CAPABILITIES",
     "DEFAULT_BACKEND_SERVICE",
     "DEFAULT_BACKEND_TYPE",
     "DEFAULT_CONFIGURATION",
