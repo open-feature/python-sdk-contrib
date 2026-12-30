@@ -462,7 +462,8 @@ class ResultsPlugin:
                 self._say(f"  own tests: {own.value}", yellow=own is OwnResult.NOT_RUN)
         self._write_claims(claims)
 
-        for deviation in verdict.stale_deviations:
+        # Nothing is to be removed on the strength of a run without a result.
+        for deviation in () if self._no_result else verdict.stale_deviations:
             self._say(
                 f"  WARNING: the basic scenario {deviation.scenario!r} passed, and "
                 f"a known deviation still names it. Remove the entry: "

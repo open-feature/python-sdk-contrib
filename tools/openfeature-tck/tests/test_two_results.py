@@ -488,6 +488,23 @@ def test_one_name_with_different_claims_gives_no_result(
     assert "conformance:" not in result.stdout
 
 
+def test_no_stale_deviation_is_named_without_a_result(tmp_path: Path) -> None:
+    deviations = (
+        'KnownDeviation.untracked("fixed since", '
+        'scenario="An unknown flag key returns the code default"),'
+    )
+    good = _run(tmp_path, deviations=deviations)
+    assert "Remove the entry" in good.output
+
+    broken = _run(
+        tmp_path,
+        deviations=deviations,
+        conftest="import os\n\nos.environ['OPENFEATURE_TCK_SPEC_UNPINNED'] = '1'\n",
+    )
+    assert "tck: NO RESULT" in broken.output
+    assert "Remove the entry" not in broken.output
+
+
 def test_an_extension_gated_by_an_unclaimed_capability_is_listed(
     tmp_path: Path,
 ) -> None:
