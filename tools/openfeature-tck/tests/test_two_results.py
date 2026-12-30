@@ -546,6 +546,28 @@ def test_a_run_cut_short_prints_its_section(
     assert "conformance: PASSED" not in run.output
 
 
+def test_an_expected_failure_fails_the_own_tests(tmp_path: Path) -> None:
+    run = _run(
+        tmp_path,
+        conftest=_SKIPS_MINE.format(mark="pytest.mark.xfail(reason='later')"),
+        features={"mine.feature": _OWN.replace('should be "hi"', 'should be "no"')},
+    )
+
+    assert run.code == 1, run.output
+    assert "conformance: PASSED" in run.output
+    assert "own tests: FAILED" in run.output
+
+
+def test_of_two_scenarios_with_one_name_only_the_last_runs(tmp_path: Path) -> None:
+    """What the README warns about. Should this ever fail, drop the warning."""
+    twice = _OWN.replace("Another rule of mine", "A rule of mine")
+    run = _run(tmp_path, features={"mine.feature": twice})
+
+    assert run.code == 0, run.output
+    assert "own tests: NOT RUN" not in run.output
+    assert "22 passed" in run.output
+
+
 def test_an_extension_gated_by_an_unclaimed_capability_is_listed(
     tmp_path: Path,
 ) -> None:
