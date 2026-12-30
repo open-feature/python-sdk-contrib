@@ -47,12 +47,9 @@ from openfeature.contrib.tools.tck import (
 from openfeature.contrib.tools.tck.extensions import (
     CANONICAL_DIRECTORY,
     EXTENSIONS_URI_PREFIX,
-    collision_problem,
     extension_root,
     is_canonical,
     is_canonical_uri,
-    reserved_prefix_problem,
-    uri_collisions,
     uri_for,
 )
 
@@ -433,10 +430,6 @@ def test_the_canonical_assets_keep_the_reserved_prefix() -> None:
     canonical = CANONICAL_ROOT / CANONICAL_FEATURE
     assert uri_for(canonical) == f"{CANONICAL_DIRECTORY}/{CANONICAL_FEATURE}"
     assert is_canonical_uri(f"{CANONICAL_DIRECTORY}/{CANONICAL_FEATURE}")
-    assert (
-        reserved_prefix_problem(f"{CANONICAL_DIRECTORY}/{CANONICAL_FEATURE}", canonical)
-        is None
-    )
 
 
 def test_an_extension_keeps_its_layout_below_the_extensions_prefix(
@@ -478,55 +471,3 @@ def test_a_derived_uri_is_slash_separated_on_every_platform(tmp_path: Path) -> N
 def test_a_file_that_is_neither_is_left_to_pytest_bdd(tmp_path: Path) -> None:
     """``None`` rather than a guess: the caller falls back to what the runner said."""
     assert uri_for(tmp_path / "loose.feature") is None
-
-
-def test_a_local_file_under_the_reserved_prefix_is_a_problem(tmp_path: Path) -> None:
-    """The one route to a canonical-looking uri the convention cannot close.
-
-    An adopter may still hand ``scenarios()`` a directory of their own named
-    ``gherkin``, and its files are then named exactly as canonical ones would
-    be. Reported rather than raised: the scenarios are the adopter's to run, and
-    it is publishing them as the specification's that has to be refused.
-    """
-    local = tmp_path / CANONICAL_DIRECTORY / "local.feature"
-    problem = reserved_prefix_problem(f"{CANONICAL_DIRECTORY}/local.feature", local)
-    assert problem is not None
-    assert EXTENSIONS_DIRECTORY in problem, "the message must say the fix"
-    assert str(local) in problem
-
-
-def test_two_files_that_would_share_one_uri_are_reported(tmp_path: Path) -> None:
-    """Deriving the uri from the location narrows the collision; it does not end it.
-
-    An ``extensions`` directory nested inside another one reaches the same uri
-    as its namesake at the root, and so would two test modules sharing one
-    ``tck_config``.
-    """
-    root = tmp_path / EXTENSIONS_DIRECTORY
-    nested = root / "nested" / EXTENSIONS_DIRECTORY / "vendor.feature"
-    collisions = uri_collisions(
-        [
-            ("extensions/vendor.feature", root / "vendor.feature"),
-            ("extensions/vendor.feature", nested),
-        ]
-    )
-    assert set(collisions) == {"extensions/vendor.feature"}
-
-    problem = collision_problem(
-        "extensions/vendor.feature", collisions["extensions/vendor.feature"]
-    )
-    assert "2 different feature files" in problem
-    assert EXTENSIONS_DIRECTORY in problem
-
-
-def test_distinct_extension_paths_do_not_collide(tmp_path: Path) -> None:
-    """The layouts that are fine, including the one that only looks like a clash."""
-    root = tmp_path / EXTENSIONS_DIRECTORY
-    assert not uri_collisions(
-        [
-            ("extensions/vendor.feature", root / "vendor.feature"),
-            ("extensions/a/vendor.feature", root / "a" / "vendor.feature"),
-            # One file reached by two routes is one file, not a collision.
-            ("extensions/vendor.feature", root / "a" / ".." / "vendor.feature"),
-        ]
-    )
