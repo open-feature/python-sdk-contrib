@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import contextlib
 import threading
 import time
 from collections.abc import Callable
@@ -46,7 +47,7 @@ def a_stable_provider(tck_state: TckState) -> None:
             lambda: api.set_provider_and_wait(provider, config.domain),
             config.ready_timeout,
         )
-    except TimeoutError:
+    except _GaveUpError:
         msg = (
             f"the provider did not become ready within {config.ready_timeout}s. The backend "
             f"is up and seeded at this point, so either initialisation is genuinely hanging "
@@ -72,7 +73,9 @@ def an_unavailable_provider(tck_state: TckState) -> None:
     Neither a failed initialisation nor a raised exception during registration
     is a failure here: what the contract requires is that the provider settles
     into an observable error state promptly, which the scenario asserts through
-    the event and the client status.
+    the event and the client status. The step returns without waiting for that,
+    so a scenario evaluates against the settled provider only after awaiting the
+    error event.
     """
     config = tck_state.config
 
@@ -90,24 +93,18 @@ def an_unavailable_provider(tck_state: TckState) -> None:
         msg = "TckConfig.new_unavailable_provider returned None"
         raise AssertionError(msg)
 
-    # The waiting variant for the same reason as the stable provider. The SDK's
-    # registry already converts a raising initialize into PROVIDER_ERROR, so the
-    # suppression is belt and braces: a provider that raises anyway must not take
-    # the scenario down with it. A provider that never settles is a failure,
-    # though, so the timeout is not suppressed with it.
-    try:
-        _call_within(
-            lambda: api.set_provider_and_wait(provider, config.domain),
-            config.ready_timeout,
-        )
-    except TimeoutError:
-        msg = (
-            f"the unavailable provider did not settle into an error state within "
-            f"{config.ready_timeout}s"
-        )
-        raise AssertionError(msg) from None
-    except Exception:  # noqa: S110 -- see above
-        pass
+    # Without waiting, unlike the stable provider. A scenario bounds how long the
+    # failure may take ("within 10000ms"), and that bound measures something only
+    # if it starts before the failure: registering and waiting would let a slow
+    # provider fail at its leisure and then have the error replayed to the
+    # handler at once. The SDK initialises on a daemon thread, so a provider that
+    # never settles fails the scenario's own step rather than hanging the run.
+    #
+    # The SDK turns a raising initialize into PROVIDER_ERROR; the suppression is
+    # for a provider that raises out of registration itself, which must not take
+    # the scenario down either.
+    with contextlib.suppress(Exception):
+        api.set_provider(provider, config.domain)
 
     tck_state.provider = provider
     tck_state.client = api.get_client(config.domain)
@@ -236,7 +233,7 @@ def _record_lifecycle_call(
     raised: BaseException | None = None
     try:
         _call_within(call, tck_state.config.ready_timeout)
-    except TimeoutError:
+    except _GaveUpError:
         raised = TimeoutError(
             f"{operation} did not return within {tck_state.config.ready_timeout}s"
         )
@@ -246,6 +243,14 @@ def _record_lifecycle_call(
     tck_state.lifecycle.append(
         LifecycleRecord(operation=operation, duration=duration, raised=raised)
     )
+
+
+class _GaveUpError(TimeoutError):
+    """The suite stopped waiting.
+
+    A class of its own because a provider may raise ``TimeoutError`` itself, and
+    promptly: that is its failure, not a call that never returned.
+    """
 
 
 def _call_within(call: Callable[[], object], timeout: float) -> None:
@@ -270,7 +275,7 @@ def _call_within(call: Callable[[], object], timeout: float) -> None:
             future.set_exception(exc)
 
     threading.Thread(target=run, name="tck-provider-call", daemon=True).start()
-    try:
-        future.result(timeout=timeout)
-    except concurrent.futures.TimeoutError:
-        raise TimeoutError from None
+    done, _pending = concurrent.futures.wait([future], timeout=timeout)
+    if not done:
+        raise _GaveUpError
+    future.result()

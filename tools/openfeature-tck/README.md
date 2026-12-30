@@ -106,7 +106,7 @@ have taken. A backend-less one does not implement `ConnectionControl`, so `STALE
 | `name` | yes | — | the provider's name, as it appears in a report |
 | `control` | yes | — | the `BackendControl` the scenarios drive the backend through |
 | `new_provider` | yes | — | builds the provider under test, configured but uninitialised. Called **once per scenario**, because the mapped ports do not exist until the stack is up |
-| `new_unavailable_provider` | no | `None` | builds a provider pointed at a closed port, for the initialisation-failure scenarios. Needed only if `capabilities` includes `UNAVAILABLE_INIT`; give it a short connection deadline, since the scenario allows a bounded time for the error |
+| `new_unavailable_provider` | no | `None` | builds a provider pointed at a closed port, for the initialisation-failure scenarios. Needed only if `capabilities` includes `UNAVAILABLE_INIT`; give it a short connection deadline. The suite does not wait for it at registration, so the scenario's `within` bound measures the failure; await the error event before evaluating |
 | `capabilities` | no | `DECLARABLE_CAPABILITIES` | which optional parts of the contract this provider supports |
 | `include_tags` | no | `()` | adopter tags an **extension** scenario must carry to run. A filter: while it is set, an untagged extension scenario is skipped too |
 | `exclude_tags` | no | `()` | adopter tags whose **extension** scenarios are skipped, naming the tag in the reason. Wins over `include_tags` |
