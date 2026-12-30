@@ -11,6 +11,9 @@ in a provider folder it depends on. Anything changed outside the provider and
 hook folders, documentation aside, runs every suite. So does everything that is
 not a pull request, and a pull request whose changes cannot be determined.
 
+A ``.tck-blocking`` file in a provider with no ``tests/tck`` fails the script:
+the job it marks as blocking would not exist, and nothing else would say so.
+
 Standard library only: it runs before anything is installed.
 """
 
@@ -45,12 +48,21 @@ def suites(root: Path) -> list[Path]:
     )
 
 
+def orphaned_markers(root: Path) -> list[Path]:
+    """The providers marked as blocking that have no suite to block with."""
+    return sorted(
+        marker.parent
+        for marker in root.glob(f"providers/*/{MARKER}")
+        if not (marker.parent / "tests" / "tck").is_dir()
+    )
+
+
 def depends_on(provider: Path) -> set[str]:
     """The provider folders this one's suite needs, its own included.
 
     Read off what names another provider folder: ``pyproject.toml``, which lists
-    dependencies, and the suite's own files, which point at Compose files and the
-    like by path. A mention is enough, since running a suite too often costs
+    dependencies, and the files under ``tests``, which point at Compose files and
+    the like by path. A mention is enough, since running a suite too often costs
     minutes and too seldom costs the check.
     """
     providers = provider.parent
@@ -64,7 +76,7 @@ def depends_on(provider: Path) -> set[str]:
         needed.add(name)
         folder = providers / name
         files = [folder / "pyproject.toml"]
-        files += sorted((folder / "tests" / "tck").rglob("*"))
+        files += sorted((folder / "tests").rglob("*"))
         text = "\n".join(
             file.read_text(encoding="utf-8", errors="replace")
             for file in files
@@ -151,6 +163,14 @@ def main(arguments: list[str] | None = None) -> int:
     options = parser.parse_args(arguments)
 
     root = options.root.resolve()
+    orphans = orphaned_markers(root)
+    for provider in orphans:
+        say(
+            f"::error::tck: {provider.relative_to(root).as_posix()} has {MARKER} "
+            f"but no tests/tck, so the blocking job it asks for would not exist"
+        )
+    if orphans:
+        return 1
     changed = options.changed
     if changed is None:
         changed = changed_files(root, options.event, options.base, options.head)

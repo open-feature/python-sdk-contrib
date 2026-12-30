@@ -104,6 +104,14 @@ class Selection(Case):
         )
         self.assertEqual(self.selected(f"{FLAGD}/docker-compose.yaml"), BOTH)
 
+    def test_a_helper_elsewhere_under_tests_counts(self) -> None:
+        write(
+            self.root,
+            f"{OFREP}/tests/stack.py",
+            'COMPOSE = "../openfeature-provider-flagd/docker-compose.yaml"\n',
+        )
+        self.assertEqual(self.selected(f"{FLAGD}/docker-compose.yaml"), BOTH)
+
     def test_a_declared_dependency_is_followed_through(self) -> None:
         write(
             self.root,
@@ -155,6 +163,31 @@ class Matrices(Case):
         ):
             tck_discover.main(["--root", str(self.root), "--changed", "README.md"])
         self.assertEqual(target.read_text(), "blocking=[]\ninforming=[]\n")
+
+
+class Markers(Case):
+    def test_a_marker_without_a_suite_fails(self) -> None:
+        write(self.root, f"{PLAIN}/.tck-blocking")
+        output = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"GITHUB_OUTPUT": ""}),
+            contextlib.redirect_stdout(output),
+        ):
+            code = tck_discover.main(["--root", str(self.root), "--event", "push"])
+
+        self.assertEqual(code, 1)
+        self.assertIn(f"::error::tck: {PLAIN} has .tck-blocking", output.getvalue())
+        self.assertNotIn("blocking=", output.getvalue())
+
+    def test_a_marker_beside_a_suite_does_not(self) -> None:
+        write(self.root, f"{FLAGD}/.tck-blocking")
+        with (
+            mock.patch.dict(os.environ, {"GITHUB_OUTPUT": ""}),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            code = tck_discover.main(["--root", str(self.root), "--event", "push"])
+
+        self.assertEqual(code, 0)
 
 
 class AgainstGit(Case):
