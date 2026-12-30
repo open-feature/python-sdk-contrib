@@ -309,6 +309,32 @@ def test_a_failed_control_call_raises_rather_than_passing_silently() -> None:
         HttpControl(stub.base_url).change_flag()
 
 
+@pytest.mark.parametrize("status", [201, 202, 204])
+def test_no_other_success_status_is_accepted(status: int) -> None:
+    """A 202 is a backend saying it has not done it yet."""
+    with (
+        _StubControlApi({"/change": status}) as stub,
+        pytest.raises(ControlApiError, match=str(status)),
+    ):
+        HttpControl(stub.base_url).change_flag()
+
+
+def test_an_accepted_reset_is_not_a_reset() -> None:
+    with (
+        _StubControlApi({"/reset": 202}) as stub,
+        pytest.raises(ControlApiError, match="202"),
+    ):
+        HttpControl(stub.base_url).prepare_scenario()
+
+
+def test_a_healthz_answering_204_is_not_ready() -> None:
+    with (
+        _StubControlApi({"/healthz": 204}) as stub,
+        pytest.raises(ControlApiError, match="HTTP 204"),
+    ):
+        HttpControl(stub.base_url).await_ready(timeout=0.3)
+
+
 def test_an_unreachable_control_api_raises_with_the_reason() -> None:
     """The control API must stay up even while the backend is deliberately down."""
     # Bound and immediately closed, so the port is almost certainly free.

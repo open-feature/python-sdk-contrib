@@ -336,7 +336,7 @@ class HttpControl:
             self._backend_maybe_down = False
 
     def _require(self, path: str, query: dict[str, str] | None = None) -> None:
-        """Perform a control call and fail on any non-2xx response."""
+        """Perform a control call and fail on any status but 200."""
         status = self._call(path, query)
         if not self._is_success(status):
             msg = f"POST {path} on {self._base_url} returned {status}"
@@ -380,7 +380,12 @@ class HttpControl:
 
     @staticmethod
     def _is_success(status: int) -> bool:
-        return 200 <= status < 300
+        """200 and nothing else, which is all the control API document defines.
+
+        A 202 would say the call was accepted and not yet done, where every
+        endpoint owes that the new state is being served when it returns.
+        """
+        return status == 200
 
 
 if typing.TYPE_CHECKING:
