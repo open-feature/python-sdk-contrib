@@ -136,22 +136,13 @@ class ResolverSuite:
     """Container-internal port, resolved to a host port once the stack is up."""
 
     capabilities: frozenset[Capability]
-    """What this resolver was run against the suite and seen to satisfy.
-
-    See each suite module for the evidence behind every entry and omission.
-    """
+    """What this resolver claims. See each suite module for what it does not."""
 
     ready_timeout: float
 
     known_deviations: tuple[KnownDeviation, ...] = ()
-    """Requirements this resolver is known to fail, acknowledged rather than hidden.
-
-    **Per resolver, and that is the whole reason this field is here rather than
-    shared.** RPC narrows ``float-flag`` to ``0`` where in-process refuses it,
-    so an entry naming :attr:`~Capability.NUMERIC_COERCION` is true of one and
-    false of the other, and attaching it to both would publish a defect against
-    the resolver that does not have it.
-    """
+    """Defects this resolver is known to have. Per resolver, since the two do not
+    share them: each evaluates in a different place."""
 
 
 def build_config(

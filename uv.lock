@@ -2095,7 +2095,7 @@ dev = [
     { name = "coverage", extras = ["toml"], specifier = ">=7.10.0,<8.0.0" },
     { name = "grpcio-health-checking", specifier = ">=1.82.1,<2.0.0" },
     { name = "mypy", specifier = ">=1.18.0,<2.0.0" },
-    { name = "openfeature-sdk", specifier = ">=0.10.0" },
+    { name = "openfeature-sdk", specifier = ">=0.11.0" },
     { name = "openfeature-tck", extras = ["compose"], editable = "tools/openfeature-tck" },
     { name = "poethepoet", specifier = ">=0.37.0" },
     { name = "pytest", specifier = ">=9.0.0,<10.0.0" },
