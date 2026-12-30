@@ -149,8 +149,11 @@ class ResultsPlugin:
         self._definitions: list[tuple[object, str]] = []
         """Each ``tck_config`` value set up in this process, and its definition."""
         self._no_result: list[str] = []
-        self._unloadable: dict[str, str] = {}
-        """What an extension file that does not load says, by module and file."""
+        self._unloadable: dict[str, set[str]] = {}
+        """The modules that picked up each extension file that does not load.
+
+        Several, where they share one ``extensions`` folder.
+        """
         self._noted: dict[str, str] = {}
         """Every such file noted anywhere, and the module that asked for it."""
         self._report: list[tuple[str, dict[str, bool]]] = []
@@ -191,7 +194,8 @@ class ResultsPlugin:
             return
         self._items.append((item, *described))
         for path, why in unloadable_extensions(item.path).items():
-            self._unloadable[_unloadable_label(path, why)] = _module(item.nodeid)
+            label = _unloadable_label(path, why)
+            self._unloadable.setdefault(label, set()).add(_module(item.nodeid))
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_makereport(
@@ -222,7 +226,8 @@ class ResultsPlugin:
             return
         collected, gated, suites, claims, no_result, unloadable, failed, noted = seen
         self._noted.update(noted)
-        self._unloadable.update(unloadable)
+        for label, asked_by in unloadable.items():
+            self._unloadable.setdefault(label, set()).update(asked_by)
         self._failed_attempts.update(failed)
         for node_id, (canonical, (uri, name, row)) in collected.items():
             self._from_workers[node_id] = (
@@ -390,8 +395,8 @@ class ResultsPlugin:
         modules = {_module(node_id) for node_id, _, _ in members}
         own: dict[str, Outcome] = {
             label: Outcome.FAILED
-            for label, module in self._unloadable.items()
-            if module in modules
+            for label, asked_by in self._unloadable.items()
+            if asked_by & modules
         }
         own_not_claimed: set[str] = set()
         for node_id, is_canonical_scenario, key in members:

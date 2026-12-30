@@ -240,6 +240,20 @@ def test_an_extension_file_that_does_not_load_fails_the_own_tests_only(
         assert "own tests: FAILED" in run.output
 
 
+def test_a_shared_broken_file_fails_every_suite_that_asked_for_it(
+    tmp_path: Path,
+) -> None:
+    second = _SUITE_MODULE.format(broken="none", claimed="", deviations="")
+    (tmp_path / "test_second.py").write_text(
+        second.replace('name="two"', 'name="second"'), encoding="utf-8"
+    )
+    broken = "Feature: B\n\n  Scenario: x\n    Given a stable provider\n    nonsense\n"
+    run = _run(tmp_path, features={"broken.feature": broken})
+
+    assert run.code == 1, run.output
+    assert run.output.count("own tests: FAILED") == 2, run.output
+
+
 @pytest.mark.parametrize("arguments", [(), ("--collect-only",)], ids=["run", "collect"])
 def test_a_broken_file_asked_for_by_a_helper_module_fails_the_run(
     tmp_path: Path, arguments: tuple[str, ...]
