@@ -240,6 +240,49 @@ def test_an_extension_file_that_does_not_load_fails_the_own_tests_only(
         assert "own tests: FAILED" in run.output
 
 
+@pytest.mark.parametrize("arguments", [(), ("--collect-only",)], ids=["run", "collect"])
+def test_a_broken_file_asked_for_by_a_helper_module_fails_the_run(
+    tmp_path: Path, arguments: tuple[str, ...]
+) -> None:
+    """``feature_paths()`` notes it under the helper, which is no suite."""
+    (tmp_path / "helper.py").write_text(
+        "from openfeature.contrib.tools.tck import feature_paths\n\n"
+        "PATHS = feature_paths()\n",
+        encoding="utf-8",
+    )
+    module = _SUITE_MODULE.format(broken="none", claimed="", deviations="")
+    module = module.replace("scenarios(*feature_paths())", "scenarios(*PATHS)")
+    module = module.replace(
+        "import pytest\n", "import pytest\nfrom helper import PATHS\n", 1
+    )
+    (tmp_path / "test_two.py").write_text(module, encoding="utf-8")
+    extensions = tmp_path / "extensions"
+    extensions.mkdir()
+    (extensions / "broken.feature").write_text(
+        "Feature: B\n\n  Scenario: x\n    Given a stable provider\n    nonsense\n",
+        encoding="utf-8",
+    )
+    result = subprocess.run(  # noqa: S603
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            str(tmp_path),
+            *arguments,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 1, result.stdout
+    assert "extensions/broken.feature does not load" in result.stdout
+    assert "asked for by helper.py" in result.stdout
+
+
 def test_an_extension_gated_by_an_unclaimed_capability_is_listed(
     tmp_path: Path,
 ) -> None:

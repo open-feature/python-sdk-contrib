@@ -17,7 +17,8 @@ filling the other's gaps, so that gives no result.
 
 **An extension file that does not load** was left out by
 :func:`~.extensions.feature_paths`, and fails the own tests of the suite whose
-module asked for it, in a ``--collect-only`` run too.
+module asked for it. One no suite picked up -- ``feature_paths()`` called from a
+helper module -- fails the run all the same, in a ``--collect-only`` run too.
 
 **No result** is given, and the command fails, when a run cannot be trusted or
 never got going: the backend or ``tck_config`` could not be set up, the
@@ -45,7 +46,12 @@ from .canonical import ScenarioKey, canonical_capabilities, describe
 from .capability import Capability
 from .config import KnownDeviation, TckConfig
 from .control import backend_type_of
-from .extensions import is_canonical, unloadable_extensions, uri_for
+from .extensions import (
+    is_canonical,
+    noted_extensions,
+    unloadable_extensions,
+    uri_for,
+)
 from .verdict import MUST_BEHIND, Outcome, Phase, Verdict, judge, outcome_of
 
 __all__ = ["PLUGIN_NAME", "ResultsPlugin"]
@@ -145,6 +151,8 @@ class ResultsPlugin:
         self._no_result: list[str] = []
         self._unloadable: dict[str, str] = {}
         """What an extension file that does not load says, by module and file."""
+        self._noted: dict[str, str] = {}
+        """Every such file noted anywhere, and the module that asked for it."""
         self._report: list[tuple[str, dict[str, bool]]] = []
 
     def bind(self, node_id: str, config: TckConfig) -> None:
@@ -183,8 +191,7 @@ class ResultsPlugin:
             return
         self._items.append((item, *described))
         for path, why in unloadable_extensions(item.path).items():
-            label = f"{uri_for(path)} does not load: {why}"
-            self._unloadable[label] = _module(item.nodeid)
+            self._unloadable[_unloadable_label(path, why)] = _module(item.nodeid)
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_makereport(
@@ -213,7 +220,8 @@ class ResultsPlugin:
         seen = getattr(node, "workeroutput", {}).get(_WORKER_OUTPUT)
         if seen is None:
             return
-        collected, gated, suites, claims, no_result, unloadable, failed = seen
+        collected, gated, suites, claims, no_result, unloadable, failed, noted = seen
+        self._noted.update(noted)
         self._unloadable.update(unloadable)
         self._failed_attempts.update(failed)
         for node_id, (canonical, (uri, name, row)) in collected.items():
@@ -231,7 +239,23 @@ class ResultsPlugin:
         for reason in no_result:
             self._without_result(reason)
 
+    def _note_unloadable(self) -> None:
+        for module, path, why in noted_extensions():
+            self._noted[_unloadable_label(path, why)] = str(module.name)
+
+    def _report_unpicked(self) -> bool:
+        """Say which files no suite picked up; whether there were none."""
+        unpicked = sorted(set(self._noted) - set(self._unloadable))
+        for label in unpicked:
+            self._say(
+                f"tck: {label} (asked for by {self._noted[label]}, which no "
+                f"suite collected: call feature_paths() from the test module)",
+                red=True,
+            )
+        return not unpicked
+
     def pytest_sessionfinish(self, session: pytest.Session) -> None:
+        self._note_unloadable()
         worker_output = getattr(session.config, "workeroutput", None)
         if worker_output is not None:
             worker_output[_WORKER_OUTPUT] = (
@@ -245,6 +269,7 @@ class ResultsPlugin:
                 self._no_result,
                 self._unloadable,
                 list(self._failed_attempts),
+                self._noted,
             )
             return
         if session.exitstatus not in _CHECKABLE_EXITS or any(
@@ -257,8 +282,12 @@ class ResultsPlugin:
             for label in sorted(self._unloadable):
                 self._say(f"tck: {label}", red=True)
                 session.exitstatus = pytest.ExitCode.TESTS_FAILED
+            if not self._report_unpicked():
+                session.exitstatus = pytest.ExitCode.TESTS_FAILED
             return
-        if not self._report_results() and session.exitstatus in _PASSING_EXITS:
+        passed = self._report_results()
+        passed = self._report_unpicked() and passed
+        if not passed and session.exitstatus in _PASSING_EXITS:
             session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
     def pytest_terminal_summary(
@@ -471,6 +500,10 @@ def _worst(one: Outcome, other: Outcome | None) -> Outcome:
     if other is None:
         return one
     return min(one, other, key=_SEVERITY.index)
+
+
+def _unloadable_label(path: Path, why: str) -> str:
+    return f"{uri_for(path)} does not load: {why}"
 
 
 def _not_run(excinfo: pytest.ExceptionInfo[BaseException]) -> bool:

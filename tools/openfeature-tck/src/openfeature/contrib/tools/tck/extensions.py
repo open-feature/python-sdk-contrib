@@ -44,6 +44,7 @@ __all__ = [
     "feature_paths",
     "is_canonical",
     "is_canonical_uri",
+    "noted_extensions",
     "reserved_prefix_problem",
     "unloadable_extensions",
     "uri_collisions",
@@ -139,6 +140,19 @@ def feature_paths() -> tuple[str, ...]:
 def unloadable_extensions(module: Path) -> dict[Path, str]:
     """The extension files a test module asked for that do not load, and why."""
     return dict(_UNLOADABLE.get(_resolve(module), {}))
+
+
+def noted_extensions() -> list[tuple[Path, Path, str]]:
+    """Every file noted by any call: who asked, which file, and why.
+
+    :func:`feature_paths` records under the module that called it, which need not
+    be a test module.
+    """
+    return [
+        (module, path, why)
+        for module, files in _UNLOADABLE.items()
+        for path, why in files.items()
+    ]
 
 
 def _loadable(module: Path, extensions: Path) -> list[str]:
