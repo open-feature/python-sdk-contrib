@@ -522,7 +522,7 @@ class ResultsPlugin:
         self._say_list("own tests failed", verdict.own_with(Outcome.FAILED))
         if verdict.own_result is OwnResult.FAILED:
             self._say_list(
-                "own tests the filter or tag selection left out",
+                "own tests that did not run, left out or never reached",
                 verdict.own_with(Outcome.NOT_RUN),
             )
         self._say_list(

@@ -138,7 +138,8 @@ def test_a_deviation_changes_nothing_and_goes_stale_when_its_scenario_passes() -
         ((Outcome.PASSED, Outcome.SKIPPED), OwnResult.PASSED),
         ((Outcome.NOT_CLAIMED,), OwnResult.NOT_RUN),
         ((Outcome.NOT_CLAIMED, Outcome.NOT_RUN), OwnResult.NOT_RUN),
-        ((Outcome.SKIPPED,), OwnResult.NOT_RUN),
+        ((Outcome.SKIPPED,), OwnResult.FAILED),
+        ((Outcome.SKIPPED, Outcome.NOT_CLAIMED), OwnResult.NOT_RUN),
         ((Outcome.NOT_RUN,), OwnResult.FAILED),
     ],
 )

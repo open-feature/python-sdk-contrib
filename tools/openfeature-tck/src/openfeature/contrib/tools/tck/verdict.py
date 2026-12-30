@@ -4,8 +4,9 @@ A run has two results. **Conformance** fails when a basic scenario failed or did
 not run, when a scenario whose capabilities are all claimed failed or did not
 run, or when a claimed capability had no canonical scenario that ran. **Own
 tests**, the adopter's extension scenarios, fail when one of them failed, when a
-file of theirs does not load or has none, or when a filter or tag selection
-matched none of them. Own tests of which none ran are never shown as passed.
+file of theirs does not load or has none, or when none of them ran and the
+capability gate skipped none. Own tests of which none ran are never shown as
+passed.
 
 Nothing here reads a session, so the rule can be tested directly.
 """
@@ -60,8 +61,8 @@ class OwnResult(Enum):
     PASSED = "PASSED"
     FAILED = "FAILED"
     NOT_RUN = "NOT RUN"
-    """None ran, and nothing about that fails: the capability gate or a marker
-    of the adopter's own skipped them."""
+    """None ran, and nothing about that fails: the capability gate skipped at
+    least one, which shows that they were selected."""
 
 
 @dataclass(frozen=True)
@@ -130,8 +131,7 @@ class Verdict:
             return OwnResult.FAILED
         if Outcome.PASSED in results:
             return OwnResult.PASSED
-        # A scenario the gate or a marker skipped shows the selection matched.
-        if results & {Outcome.NOT_CLAIMED, Outcome.SKIPPED}:
+        if Outcome.NOT_CLAIMED in results:
             return OwnResult.NOT_RUN
         return OwnResult.FAILED
 

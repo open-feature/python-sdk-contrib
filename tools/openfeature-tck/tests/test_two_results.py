@@ -338,23 +338,34 @@ def pytest_itemcollected(item):
 """
 
 
-@pytest.mark.parametrize(
-    "mark",
-    ['pytest.mark.skip(reason="later")', "pytest.mark.xfail(run=False)"],
-    ids=["skip", "xfail-not-run"],
-)
-def test_own_tests_skipped_by_a_marker_are_listed_and_not_passed(
-    tmp_path: Path, mark: str
-) -> None:
-    run = _run(
-        tmp_path,
-        conftest=_SKIPS_MINE.format(mark=mark),
-        features={"mine.feature": _OWN},
-    )
+_SKIPS_MINE_FROM_A_FIXTURE = """\
+import pytest
 
-    assert run.code == 0, run.output
-    assert "own tests: NOT RUN" in run.output
-    assert "own tests: PASSED" not in run.output
+
+@pytest.fixture(autouse=True)
+def skips(request):
+    if "rule_of_mine" in request.node.name:
+        pytest.skip("later")
+"""
+
+
+@pytest.mark.parametrize(
+    "conftest",
+    [
+        _SKIPS_MINE.format(mark='pytest.mark.skip(reason="later")'),
+        _SKIPS_MINE.format(mark="pytest.mark.xfail(run=False)"),
+        _SKIPS_MINE_FROM_A_FIXTURE,
+    ],
+    ids=["skip", "xfail-not-run", "skip-from-a-fixture"],
+)
+def test_own_tests_all_skipped_by_the_adopter_fail(
+    tmp_path: Path, conftest: str
+) -> None:
+    run = _run(tmp_path, conftest=conftest, features={"mine.feature": _OWN})
+
+    assert run.code == 1, run.output
+    assert "conformance: PASSED" in run.output
+    assert "own tests: FAILED" in run.output
     assert "skipped by a marker or a skip of their own (2):" in run.output
 
 
@@ -377,7 +388,7 @@ def test_own_tests_a_tag_selection_matched_none_of_fail(tmp_path: Path) -> None:
 
     assert result.returncode == 1, result.stdout
     assert "own tests: FAILED" in result.stdout
-    assert "selection left out (2):" in result.stdout
+    assert "did not run, left out or never reached (2):" in result.stdout
     assert "conformance: PASSED" in result.stdout
 
 
