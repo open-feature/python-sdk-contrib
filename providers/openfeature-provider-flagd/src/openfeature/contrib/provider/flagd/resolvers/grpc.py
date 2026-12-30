@@ -22,7 +22,12 @@ from openfeature.exception import (
     ProviderNotReadyError,
     TypeMismatchError,
 )
-from openfeature.flag_evaluation import FlagResolutionDetails, FlagValueType, Reason
+from openfeature.flag_evaluation import (
+    FlagMetadata,
+    FlagResolutionDetails,
+    FlagValueType,
+    Reason,
+)
 from openfeature.schemas.protobuf.flagd.evaluation.v2 import (
     evaluation_pb2,
     evaluation_pb2_grpc,
@@ -40,6 +45,18 @@ if typing.TYPE_CHECKING:
 T = typing.TypeVar("T")
 
 logger = logging.getLogger("openfeature.contrib")
+
+
+def _flag_metadata(metadata: Struct) -> FlagMetadata:
+    # A Struct holds every number as a double, so whole numbers below 1e21 become
+    # int, which is how in-process reads them from the JSON flagd syncs.
+    return {
+        key: int(value)
+        if isinstance(value, float) and value.is_integer() and abs(value) < 1e21
+        else value
+        for key, value in MessageToDict(metadata).items()
+        if isinstance(value, (str, bool, int, float))
+    }
 
 
 class GrpcResolver:
@@ -480,6 +497,7 @@ class GrpcResolver:
             value=value,
             reason=response.reason,
             variant=response.variant or None,
+            flag_metadata=_flag_metadata(response.metadata),
         )
 
         if response.reason == Reason.STATIC and self.cache is not None:
