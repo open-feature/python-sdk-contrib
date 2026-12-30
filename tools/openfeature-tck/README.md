@@ -284,7 +284,9 @@ current result where a reviewer will see it. Both adoptions here do exactly that
 
 In this repository CI also runs every provider's suite, outside the default build, as a job of its
 own named `<provider> / tck`. A provider is picked up by having a `tests/tck` folder, and its job only
-informs until an empty `.tck-blocking` file in the provider's folder makes it block.
+informs until an empty `.tck-blocking` file in the provider's folder makes it block. The job also
+fails when no test of some module under `tests/tck` ran, which is what a module that is never
+collected looks like. A CI job of your own has to check that for itself.
 
 Two Python-specific notes on top of the appendix:
 

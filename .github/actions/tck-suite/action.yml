@@ -31,4 +31,14 @@ runs:
     - name: Run the conformance suite
       shell: bash
       working-directory: ${{ inputs.path }}
+      env:
+        PYTEST_ADDOPTS: --junitxml=${{ runner.temp }}/tck-junit.xml
       run: poe test-tck
+
+    # pytest cannot report a module it never collected, so check from outside.
+    - name: Check that every suite module ran
+      shell: bash
+      working-directory: ${{ inputs.path }}
+      env:
+        RESULTS: ${{ runner.temp }}/tck-junit.xml
+      run: python3 "$GITHUB_ACTION_PATH/../../scripts/tck_verify.py" --results "$RESULTS"
