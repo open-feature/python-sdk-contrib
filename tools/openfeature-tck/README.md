@@ -243,6 +243,10 @@ Put a comment above them saying why, so the exclusion cannot read as an oversigh
 current tally where a reviewer will see it — **read the tally rather than the green check**, since a
 conformance suite carries failures by design. Both adoptions here do exactly that.
 
+In this repository CI also runs every provider's suite, outside the default build, as a job of its
+own named `<provider> / tck`. A provider is picked up by having a `tests/tck` folder, and its job only
+informs until an empty `.tck-blocking` file in the provider's folder makes it block.
+
 Two Python-specific notes on top of the appendix:
 
 - **Docker is not what decides it here.** `tests/e2e` needs Docker too, has needed it for years, and
