@@ -20,8 +20,10 @@ filling the other's gaps, so that gives no result.
 module asked for it, in a ``--collect-only`` run too.
 
 **No result** is given, and the command fails, when a run cannot be trusted or
-never got going: the backend or ``tck_config`` could not be set up, or the
-canonical scenarios cannot be read.
+never got going: the backend or ``tck_config`` could not be set up, the
+canonical scenarios cannot be read, or the assets are not checked against the
+spec revision they are pinned to. The other run-integrity checks, over the tags
+the scenarios carry, stop the session at collection.
 
 Under pytest-xdist each worker runs a share of the scenarios, so the workers hand
 what they saw to the controller and it does the judging.
@@ -30,6 +32,7 @@ what they saw to the controller and it does the judging.
 from __future__ import annotations
 
 import inspect
+import os
 import typing
 from collections.abc import Generator, Iterable
 from dataclasses import dataclass
@@ -52,6 +55,9 @@ _WORKER_OUTPUT = "openfeature_tck_results"
 
 _BACKEND_FIXTURES = ("compose_backend", "tck_backend", "tck_config")
 """The fixtures without which there is no run to have a result."""
+
+_UNPINNED_ENV = "OPENFEATURE_TCK_SPEC_UNPINNED"
+"""What has the asset sync copy from the spec checkout whatever the pin says."""
 
 _MAX_LISTED = 10
 """How many scenarios a list names before summarising."""
@@ -297,6 +303,11 @@ class ResultsPlugin:
                 self._without_result("no canonical scenario can be found to check")
         for problem in self._shared_names():
             self._without_result(problem)
+        if os.environ.get(_UNPINNED_ENV):
+            self._without_result(
+                f"{_UNPINNED_ENV} is set, so the assets are not checked against "
+                f"the spec revision they are pinned to"
+            )
 
         passed = True
         if self._no_result:

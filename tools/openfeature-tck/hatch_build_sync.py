@@ -182,14 +182,15 @@ def checkout_pinned_spec(git: GitRunner = _run_git) -> str | None:
 
     Returns the pinned revision, or ``None`` when there is no pin to read.
 
-    **When the pin cannot be read this warns rather than failing.** An unpacked
-    sdist has no pin and no working tree that could have drifted, so there is
-    nothing to check rather than a check that cannot run -- failing there would
-    accuse a downstream packager of a defect they cannot fix. The other case is a
-    checkout whose superproject this process cannot reach (see
-    :func:`superproject_git_dir`); the warning is what says the guarantee is not
-    in force, and the remedy is to sync from a shell that can see the
-    superproject.
+    **A check that cannot be performed fails**, as Appendix F requires of a
+    run-integrity check: in a checkout whose pin cannot be read -- one whose
+    superproject this process cannot reach, see :func:`superproject_git_dir` --
+    nothing is copied. Where there is no checkout at all, as in an unpacked
+    distribution, there is no pin and no working tree that could have drifted
+    from one: nothing to check, rather than a check that cannot run.
+
+    :data:`UNPINNED_ENV` copies from the working tree anyway, for drafting a
+    change to the assets; a run with it set gives no result.
     """
     if os.environ.get(UNPINNED_ENV):
         head = git(["rev-parse", "HEAD"], SPEC_ROOT)
@@ -204,17 +205,16 @@ def checkout_pinned_spec(git: GitRunner = _run_git) -> str | None:
 
     pinned = pinned_revision(git)
     if pinned is None:
-        if SPEC_ROOT.exists():
-            warnings.warn(
-                f"could not read the submodule pin for {SPEC_DIRNAME} from a git "
-                f"index in {ROOT}, so the conformance assets are being copied from "
-                f"the submodule working tree unverified. If this is a checkout "
-                f"rather than an unpacked sdist, a rebase may have moved the pin "
-                f"without moving that working tree: run `git submodule update "
-                f"--init tools/openfeature-tck/spec` from a shell that can see the "
-                f"superproject, then sync again",
-                stacklevel=2,
+        if SPEC_ROOT.exists() and _worktree_root() is not None:
+            msg = (
+                f"cannot read the submodule pin for {SPEC_DIRNAME} from a git index "
+                f"in {ROOT}, so nothing can say the conformance assets are the "
+                f"pinned ones, and nothing is copied. Sync from a shell that can "
+                f"see the superproject; to copy from the working tree anyway -- for "
+                f"drafting a spec change -- put {UNPINNED_ENV}=1 in the environment, "
+                f"and the run will give no result"
             )
+            raise RuntimeError(msg)
         return None
 
     head = git(["rev-parse", "HEAD"], SPEC_ROOT)

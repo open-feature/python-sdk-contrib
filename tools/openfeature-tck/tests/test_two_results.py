@@ -91,6 +91,18 @@ def _run(
     return Run(code=result.returncode, output=result.stdout + result.stderr)
 
 
+def test_unpinned_assets_give_no_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENFEATURE_TCK_SPEC_UNPINNED", "1")
+
+    run = _run(tmp_path)
+
+    assert run.code == 1, run.output
+    assert "tck: NO RESULT" in run.output
+    assert "conformance:" not in run.output
+
+
 def test_a_passing_run_lists_what_it_claimed(tmp_path: Path) -> None:
     run = _run(tmp_path, claimed="Capability.VARIANTS")
 

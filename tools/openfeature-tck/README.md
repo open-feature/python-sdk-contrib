@@ -255,8 +255,9 @@ tck [flagd-rpc]
   or one `collect_ignore` names.
 - **A failure stays a failure.** An `xfail` marker on a canonical scenario, a failing hook or
   teardown, and an attempt `pytest-rerunfailures` retried all fail the run.
-- **No result is not a pass.** A backend or `tck_config` that cannot be set up, or scenarios that
-  cannot be read, print `NO RESULT` and fail the command.
+- **No result is not a pass.** A backend or `tck_config` that cannot be set up, scenarios that cannot
+  be read, or assets not checked against their pin print `NO RESULT` and fail the command. A reserved
+  or unknown tag, or a claimable capability that no scenario carries, stops the session at collection.
 
 ## Running it
 
@@ -441,18 +442,16 @@ adoption suite in another language ran a whole pass against the previous pin's f
 reported numbers identical to the run before it. So the sync checks the submodule out at the pinned
 revision before copying and `poe test` depends on it: **the suite cannot run without a fresh sync,
 and a sync cannot succeed against any revision but the pinned one.**
-`OPENFEATURE_TCK_SPEC_UNPINNED=1` opts out while drafting a change to the assets.
+`OPENFEATURE_TCK_SPEC_UNPINNED=1` copies from the working tree anyway, while drafting a change to the
+assets, and a run with it set gives no result.
 
 **A check that cannot run fails rather than skipping**, which is [Appendix F][appendix-f]'s
-run-integrity rule and the reverse of what this used to do: the environments where the pin was
-unreadable are the ones where a rebase leaves the assets stale, so the check went quiet exactly where
-it mattered. It also has one environment fewer to abandon — a worktree whose `.git` names a path
-outside the running process's filesystem namespace, such as a Windows worktree driven from WSL, no
-longer defeats it, because the pin is read by naming the superproject that git could not find. What
-remains exempt is an unpacked sdist, which has no submodule, no pin and nothing that could have
-drifted from one. The sync itself still only warns in a checkout whose superproject it cannot reach,
-and copies unverified; the test run then fails on the unreadable pin, so sync from a shell that can
-see the superproject.
+run-integrity rule: the environments where the pin is unreadable are the ones where a rebase leaves
+the assets stale. In a checkout whose pin cannot be read, the sync copies nothing and fails. A
+worktree whose `.git` names a path outside the running process's filesystem namespace, such as a
+Windows worktree driven from WSL, is still read, by naming the superproject that git could not find.
+What remains exempt is an unpacked sdist, which has no submodule, no pin and nothing that could have
+drifted from one.
 
 [appendix-f]: https://github.com/open-feature/spec/blob/main/specification/appendix-f-provider-conformance.md
 [java-tck]: https://github.com/open-feature/java-sdk-contrib/tree/main/tools/tck

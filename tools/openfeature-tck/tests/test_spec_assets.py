@@ -287,15 +287,14 @@ def test_a_checkout_that_does_not_reach_the_pin_stops_the_build() -> None:
     assert UNPINNED_ENV in message, "so is the deliberate way round it"
 
 
-def test_an_unreadable_pin_warns_and_lets_the_build_continue(
+def test_an_unreadable_pin_stops_a_checkout_and_not_a_distribution(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Two environments reach this and only one of them is a problem.
+    """A check that cannot be performed fails; one with nothing to check does not.
 
     An unpacked sdist has no repository, no pin and no submodule, and the assets
-    are already in the tree: nothing to say. A checkout whose superproject this
-    process cannot reach has all three and no way to check them, which is worth
-    a warning every time -- it is the only signal that the guarantee is off.
+    are already in the tree. A checkout whose superproject this process cannot
+    reach has all three and no way to check them.
     """
     git = _FakeGit(pin=None, heads=[])
 
@@ -306,9 +305,13 @@ def test_an_unreadable_pin_warns_and_lets_the_build_continue(
     assert not caught, f"an sdist build has nothing to warn about: {caught}"
 
     monkeypatch.setattr(hatch_build_sync, "SPEC_ROOT", SPEC_ROOT)
-    with pytest.warns(UserWarning, match="copied from the submodule working tree"):
-        assert checkout_pinned_spec(git) is None
+    with pytest.raises(RuntimeError, match="nothing is copied"):
+        checkout_pinned_spec(git)
     assert not git.updated
+
+    # Files of a checkout without the repository: nothing to check them against.
+    monkeypatch.setattr(hatch_build_sync, "_worktree_root", lambda: None)
+    assert checkout_pinned_spec(git) is None
 
 
 def test_the_escape_hatch_says_which_revision_it_used(
