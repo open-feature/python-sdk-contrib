@@ -403,8 +403,12 @@ def undeclared_skip_reason(
     The other half of the pair, and the one that *is* about the provider: it
     declined, and the declaration it did make is quoted so a reader can see what
     was claimed instead.
+
+    Deterministic when more than one is undeclared, as
+    :func:`inexpressible_skip_reason` is: pytest-bdd applies a scenario's tags
+    from a set, so the order of the markers differs from run to run.
     """
-    for capability in gated:
+    for capability in sorted(gated, key=lambda c: c.tag):
         if not config.declares(capability):
             return (
                 f"provider does not declare capability {capability.tag}. "

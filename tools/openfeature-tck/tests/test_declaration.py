@@ -683,6 +683,21 @@ def test_the_skip_reason_says_no_provider_here_could_have_been_asked(
     assert declined != reason
 
 
+def test_the_undeclared_reason_does_not_depend_on_the_order_of_the_tags() -> None:
+    """The markers come off a node in a different order from run to run."""
+    config = _config(capabilities=frozenset())
+    one_way = plugin.undeclared_skip_reason(
+        [Capability.STALE, Capability.EVENTS], config
+    )
+    other_way = plugin.undeclared_skip_reason(
+        [Capability.EVENTS, Capability.STALE], config
+    )
+
+    assert one_way == other_way
+    assert one_way is not None
+    assert "provider does not declare capability @events" in one_way
+
+
 def test_the_gate_prefers_the_language_reason_over_the_declaration_one(
     one_inexpressible: Capability,
 ) -> None:
