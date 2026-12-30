@@ -128,7 +128,7 @@ are really just impatience.
 | `control_port` | no | `8080` | container-internal port of the control API |
 | `additional_ports` | no | `{}` | extra service to ports, for a stack with more than one service. Resolved through the endpoint by service name |
 | `backend_configuration` | no | `"default"` | the configuration name passed to `POST /start` |
-| `startup_timeout` | no | `60.0` | seconds to bring the stack up: `docker compose up --wait`, the declared ports and the control API together. Missing images are pulled first, outside this limit |
+| `startup_timeout` | no | `60.0` | seconds to bring the stack up: `docker compose up --wait`, the declared ports and the control API together. Missing images are pulled, and `build:` sections built, first and outside this limit |
 
 These names and defaults are fixed across all four languages' TCKs, so a provider shipped in two of
 them writes one Compose file and two declarations against it.

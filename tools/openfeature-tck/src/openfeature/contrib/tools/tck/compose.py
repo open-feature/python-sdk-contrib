@@ -291,7 +291,8 @@ class ComposeBackend:
     """Seconds to bring the stack up: ``docker compose up --wait``, the declared
     ports and the control API together.
 
-    Pulling images that are not there yet happens first and is not counted.
+    Pulling images that are not there yet, and building those with a ``build:``
+    section, happen first and are not counted.
     """
 
     def __post_init__(self) -> None:
@@ -408,11 +409,12 @@ def run_compose_backend(
         def tck_backend() -> Iterator[RunningBackend]:
             yield from run_compose_backend(ComposeBackend(...))
 
-    Startup is: pull what is missing, bring the stack up and wait for its
+    Startup is: pull and build what is missing, bring the stack up and wait for its
     containers, wait for every declared port to accept a connection, then wait
     for the control API itself to accept commands. The last of those is a real
     readiness check rather than a pause -- see :meth:`HttpControl.await_ready`.
-    Everything after the pull shares ``ComposeBackend.startup_timeout``.
+    Everything after the pull and the build shares
+    ``ComposeBackend.startup_timeout``.
     """
     compose_file = backend.resolved_compose_file(root)
     if not compose_file.is_file():
@@ -473,17 +475,22 @@ def _compose_up(stack: typing.Any, timeout: float) -> float:
     """``docker compose up --wait``, bounded, returning the startup deadline.
 
     Run here rather than through ``DockerCompose.start``, which has no time
-    limit. Missing images are pulled first and outside it, since how long a
-    registry takes says nothing about the stack; should the pull fail, ``up``
-    pulls, within the limit, and reports what is wrong.
+    limit. Missing images are pulled, and services with a ``build:`` section
+    built, first and outside it, since how long a registry or a build takes says
+    nothing about the stack; should either fail, ``up`` does it again, within
+    the limit, and reports what is wrong.
     """
     compose = list(stack.compose_command_property)
-    subprocess.run(  # noqa: S603
-        [*compose, "pull", "--quiet", "--policy", "missing"],
-        cwd=stack.context,
-        capture_output=True,
-        check=False,
-    )
+    for prepare in (
+        ["pull", "--quiet", "--policy", "missing", "--ignore-buildable"],
+        ["build", "--quiet"],
+    ):
+        subprocess.run(  # noqa: S603
+            [*compose, *prepare],
+            cwd=stack.context,
+            capture_output=True,
+            check=False,
+        )
 
     deadline = time.monotonic() + timeout
     # A process group of its own, so that giving up reaches the Compose plugin

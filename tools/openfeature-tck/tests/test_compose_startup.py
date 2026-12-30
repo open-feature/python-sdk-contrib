@@ -36,6 +36,17 @@ if "up" in sys.argv:
 """
 
 
+_BUILDS_SLOWLY = """\
+import pathlib, sys, time
+built = pathlib.Path("built")
+if "build" in sys.argv:
+    time.sleep(2)
+    built.touch()
+if "up" in sys.argv and not built.exists():
+    time.sleep(20)  # up building the image itself
+"""
+
+
 class _Stack:
     def __init__(self, directory: Path, script: str) -> None:
         (directory / "fake_compose.py").write_text(script, encoding="utf-8")
@@ -93,3 +104,11 @@ def test_a_stack_that_fails_to_start_says_why(
     message = stack.message  # type: ignore[attr-defined]
     assert "exit code 3" in message
     assert "no such image: backend" in message
+
+
+def test_building_an_image_is_not_counted(tmp_path: Path) -> None:
+    stack = _Stack(tmp_path, _BUILDS_SLOWLY)
+
+    compose._compose_up(stack, 1.0)
+
+    assert (tmp_path / "built").exists()
