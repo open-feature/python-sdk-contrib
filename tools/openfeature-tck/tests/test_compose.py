@@ -301,6 +301,29 @@ def test_the_host_is_the_stacks_own_rather_than_localhost() -> None:
     assert endpoint.host == "192.168.64.2"
 
 
+@pytest.mark.parametrize("published", ["0.0.0.0", "::"])  # noqa: S104
+def test_an_unspecified_address_means_the_docker_host(
+    monkeypatch: pytest.MonkeyPatch, published: str
+) -> None:
+    """``0.0.0.0`` is what a port is bound to, not where a provider finds it.
+
+    It also fails TLS verification, naming no host a certificate does.
+    """
+
+    class _RemoteDaemon:
+        def host(self) -> str:
+            return "docker.example"
+
+    monkeypatch.setattr("testcontainers.core.docker_client.DockerClient", _RemoteDaemon)
+    stack = _StubStack({(DEFAULT_BACKEND_SERVICE, BACKEND_PORT): 32768}, host=published)
+    endpoint = BackendEndpoint(
+        stack=stack,
+        service_ports={DEFAULT_BACKEND_SERVICE: (BACKEND_PORT,)},
+    )
+
+    assert endpoint.host == "docker.example"
+
+
 def test_the_host_of_a_service_publishing_several_ports_still_resolves() -> None:
     """flagd's stack publishes three on one service, which is the common shape.
 

@@ -52,6 +52,7 @@ not install container tooling to run a suite that never starts a container.
 from __future__ import annotations
 
 import contextlib
+import functools
 import socket
 import time
 import typing
@@ -85,6 +86,13 @@ in any of them.
 
 DEFAULT_CONTROL_PORT = 8080
 """The container-internal port the control API is expected to listen on."""
+
+_UNSPECIFIED_ADDRESSES = frozenset({"0.0.0.0", "::"})  # noqa: S104 -- compared, not bound
+"""What Compose reports for a port published on every interface.
+
+An address to listen on, not one to connect to: it says nothing about which
+machine the port is on.
+"""
 
 _PORT_PROBE_TIMEOUT = 1.0
 """Seconds bounding a single TCP connect while waiting for a published port."""
@@ -164,7 +172,21 @@ class BackendEndpoint:
             )
             raise ControlApiError(msg)
         host = self.stack.get_service_host(service, probe)
+        if host in _UNSPECIFIED_ADDRESSES:
+            return self._docker_host
         return host or "localhost"
+
+    @functools.cached_property
+    def _docker_host(self) -> str:
+        """The address of the machine the Docker daemon publishes ports on.
+
+        Normally ``localhost``; the daemon's host name for a remote one, and
+        whatever ``TC_HOST`` or ``TESTCONTAINERS_HOST_OVERRIDE`` says if set.
+        """
+        # PLC0415: the `compose` extra, imported only once a stack exists.
+        from testcontainers.core.docker_client import DockerClient  # noqa: PLC0415
+
+        return str(DockerClient().host())
 
     def port(self, internal_port: int, *, service: str | None = None) -> int:
         """The mapped host port for a container-internal port.
