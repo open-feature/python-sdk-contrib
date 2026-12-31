@@ -1881,7 +1881,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "cbor2", specifier = ">=5.6.5,<6.0.0" },
-    { name = "fastjsonschema", specifier = ">=2.20.0,<3.0.0" },
+    { name = "fastjsonschema", specifier = ">=2.22.0,<3.0.0" },
     { name = "mmh3", specifier = ">=5.0.0,<6.0.0" },
     { name = "openfeature-flagd-api", editable = "tools/openfeature-flagd-api" },
     { name = "openfeature-sdk", specifier = ">=0.8.2" },
