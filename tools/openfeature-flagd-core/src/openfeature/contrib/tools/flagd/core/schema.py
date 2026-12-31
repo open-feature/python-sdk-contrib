@@ -35,6 +35,7 @@ def _validator() -> Callable[[typing.Any], typing.Any]:
     return fastjsonschema.compile(
         {"$ref": _FLAGS_SCHEMA_ID},
         handlers={"https": lambda uri: schemas_by_id[uri]},
+        fast_fail=False,
     )
 
 
@@ -113,10 +114,10 @@ def _normalize_mappings(root: typing.Any) -> typing.Any:
 def validate_flag_configuration(configuration: Mapping[str, typing.Any]) -> list[str]:
     """Validate a flag configuration against the flagd JSON schema.
 
-    Returns a description of the first schema violation, or an empty list if
-    the configuration is valid. The description names the location and the
-    failed schema keyword only: validator messages embed the offending instance,
-    which could leak variant values or targeting literals into logs.
+    Returns a description of every schema violation, or an empty list if the
+    configuration is valid. Each description names the location and the failed
+    schema keyword only: validator messages embed the offending instance, which
+    could leak variant values or targeting literals into logs.
     """
     data: typing.Any = (
         _normalize_mappings(configuration)
@@ -125,7 +126,16 @@ def validate_flag_configuration(configuration: Mapping[str, typing.Any]) -> list
     )
     try:
         _validator()(data)
-    except fastjsonschema.JsonSchemaValueException as error:
-        json_path = _format_json_path(error.path)
-        return [f"{json_path}: does not match the schema ('{error.rule}')"]
+    except fastjsonschema.JsonSchemaValuesException as error:
+        pairs = sorted(
+            {
+                (_format_json_path(sub_error.path), sub_error.rule)
+                for sub_error in error.errors
+            },
+            key=lambda item: (item[0], item[1] or ""),
+        )
+        return [
+            f"{json_path}: does not match the schema ('{rule}')"
+            for json_path, rule in pairs
+        ]
     return []
