@@ -2,6 +2,7 @@ import json
 import logging
 import re
 from collections.abc import Mapping
+from dataclasses import replace
 
 from openfeature.exception import ParseError
 
@@ -65,10 +66,18 @@ class FlagStore:
         changed_keys.extend(
             key
             for key in new_keys.intersection(old_keys)
-            if new_flags[key] != self.flags.get(key)
+            if _with_set_metadata(new_flags[key], metadata)
+            != _with_set_metadata(self.flags[key], self.flag_set_metadata)
         )
 
         self.flags = new_flags
         self.flag_set_metadata = metadata
 
         return changed_keys
+
+
+def _with_set_metadata(
+    flag: Flag, set_metadata: Mapping[str, float | int | str | bool]
+) -> Flag:
+    """The flag with the metadata it resolves with: the set's, overlaid by its own."""
+    return replace(flag, metadata={**set_metadata, **(flag.metadata or {})})

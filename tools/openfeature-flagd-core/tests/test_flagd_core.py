@@ -195,6 +195,20 @@ class TestObjectResolution:
 # ---- set_flags and set_flags_and_get_changed_keys ----
 
 
+def _with_metadata(flag_set_metadata: dict) -> str:
+    """Two flags, one inheriting the flag set's "team" and one with its own."""
+    flag = {"state": "ENABLED", "variants": {"a": "alpha"}, "defaultVariant": "a"}
+    return json.dumps(
+        {
+            "flags": {
+                "inheriting": flag,
+                "overriding": {**flag, "metadata": {"team": "own"}},
+            },
+            "metadata": flag_set_metadata,
+        }
+    )
+
+
 class TestSetFlags:
     def test_set_flags_replaces_store(self) -> None:
         core = FlagdCore()
@@ -265,13 +279,42 @@ class TestSetFlags:
                             "variants": {"greeting": "hi", "parting": "bye"},
                             "defaultVariant": "greeting",
                         },
-                    }
+                    },
+                    "metadata": {"scope": "test"},
                 }
             )
         )
         assert "bool-flag" in changed
         # string-flag is unchanged
         assert "string-flag" not in changed
+
+    @pytest.mark.parametrize(
+        ("before", "after"),
+        [
+            ({"team": "a"}, {"team": "b"}),
+            ({}, {"team": "a"}),
+            ({"team": "a"}, {}),
+        ],
+        ids=["changed", "added", "removed"],
+    )
+    def test_changed_keys_follow_the_flag_set_metadata(
+        self, before: dict, after: dict
+    ) -> None:
+        core = FlagdCore()
+        core.set_flags(_with_metadata(before))
+
+        changed = core.set_flags_and_get_changed_keys(_with_metadata(after))
+
+        # "overriding" has a team of its own, so what it resolves with stays
+        assert changed == ["inheriting"]
+
+    def test_unchanged_flag_set_metadata_reports_nothing(self) -> None:
+        core = FlagdCore()
+        first = core.set_flags_and_get_changed_keys(_with_metadata({"team": "a"}))
+        again = core.set_flags_and_get_changed_keys(_with_metadata({"team": "a"}))
+
+        assert sorted(first) == ["inheriting", "overriding"]
+        assert again == []
 
 
 # ---- DISABLED flag handling ----
