@@ -46,6 +46,7 @@ from .canonical import ScenarioKey, canonical_capabilities, describe
 from .capability import Capability
 from .config import KnownDeviation, TckConfig
 from .control import backend_type_of
+from .emitter import ReportEmitter
 from .extensions import (
     is_canonical,
     noted_extensions,
@@ -149,8 +150,9 @@ class _Claims:
 class ResultsPlugin:
     """Notes what each module ran, and judges it when the session ends."""
 
-    def __init__(self, config: pytest.Config) -> None:
+    def __init__(self, config: pytest.Config, reports: ReportEmitter) -> None:
         self._config = config
+        self._reports = reports
         self._items: list[tuple[pytest.Item, bool, ScenarioKey, str]] = []
         """Every scenario collected, whatever happens to it afterwards, whether
         it is canonical, and where the ``tck_config`` it would get is defined.
@@ -191,6 +193,7 @@ class ResultsPlugin:
         )
         self._suites[node_id] = (config.name, definition)
         self._claim(config.name, _Claims.of(config))
+        self._reports.configure(config)
 
     def _claim(self, name: str, claims: _Claims) -> None:
         """Keep what a suite says about itself, which has to be one thing."""
@@ -432,9 +435,14 @@ class ResultsPlugin:
         without = self._suites_without_result(suites)
         self._say_no_result(without)
         passed = not self._no_result and not without
+        if not suites.keys() <= self._claims.keys():
+            self._reports.remove_all()
         for name, members in sorted(suites.items()):
             has_result = not self._no_result and name not in without
-            passed = self._report_suite(name, members, scenarios, has_result) and passed
+            verdict = self._judge_suite(name, members, scenarios)
+            self._write_suite(name, self._claims.get(name), verdict, has_result)
+            published = self._publish(name, members, verdict, has_result)
+            passed = verdict.passed and published and passed
         return passed
 
     def _say_no_result(self, without: dict[str, list[str]]) -> None:
@@ -484,13 +492,32 @@ class ResultsPlugin:
                     f"each configuration a name of its own: {', '.join(sorted(found))}",
                 )
 
-    def _report_suite(
+    def _publish(
+        self,
+        name: str,
+        members: list[tuple[str, bool, ScenarioKey]],
+        verdict: Verdict,
+        has_result: bool,
+    ) -> bool:
+        """Write the suite's report, or remove an old one; whether that went well."""
+        complete = has_result and not verdict.not_run and not verdict.untested
+        conformance = "passed" if verdict.conformance_passed else "failed"
+        done, message = self._reports.publish(
+            name,
+            [node_id for node_id, _, _ in members],
+            conformance if complete else None,
+            verdict.stale_deviations,
+        )
+        if message:
+            self._say(message, red=not done)
+        return done
+
+    def _judge_suite(
         self,
         name: str,
         members: list[tuple[str, bool, ScenarioKey]],
         scenarios: typing.Mapping[ScenarioKey, frozenset[Capability]],
-        has_result: bool,
-    ) -> bool:
+    ) -> Verdict:
         claims = self._claims.get(name)
         claimed = frozenset[Capability]() if claims is None else claims.capabilities
         canonical: dict[ScenarioKey, Outcome] = {}
@@ -517,15 +544,13 @@ class ResultsPlugin:
             label = describe(key)
             own[label] = _worst(result, own.get(label))
 
-        verdict = judge(
+        return judge(
             claimed,
             scenarios,
             canonical,
             own,
             () if claims is None else claims.known_deviations,
         )
-        self._write_suite(name, claims, verdict, has_result)
-        return verdict.passed
 
     def _write_suite(
         self, name: str, claims: _Claims | None, verdict: Verdict, has_result: bool

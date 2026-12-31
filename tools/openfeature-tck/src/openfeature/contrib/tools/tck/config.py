@@ -122,6 +122,8 @@ class KnownDeviation:
             document["issue"] = self.issue
         if self.capability is not None:
             document["capability"] = self.capability.tag
+        if self.scenario is not None:
+            document["scenario"] = self.scenario
         return document
 
 

@@ -16,11 +16,6 @@ apart by the uri each feature file is identified by, and :func:`uri_for` derives
 that uri from where the file *is* rather than taking what the runner offers:
 ``gherkin/…`` is the packaged canonical assets and nothing else, and
 ``extensions/…`` is a discovered extension.
-
-The derivation is public, and the two problems it cannot rule out --
-:func:`reserved_prefix_problem` and :func:`uri_collisions` -- are reported rather
-than raised, because the consumer of all of this is a conformance report and that
-is not written here.
 """
 
 from __future__ import annotations
@@ -39,15 +34,11 @@ __all__ = [
     "EXTENSIONS_URI_PREFIX",
     "canonical_root",
     "canonical_tags",
-    "collision_problem",
     "extension_root",
     "feature_paths",
     "is_canonical",
-    "is_canonical_uri",
     "noted_extensions",
-    "reserved_prefix_problem",
     "unloadable_extensions",
-    "uri_collisions",
     "uri_for",
 ]
 
@@ -231,15 +222,6 @@ def is_canonical(path: Path) -> bool:
     return canonical is not None and _resolve(path).is_relative_to(canonical)
 
 
-def is_canonical_uri(uri: str) -> bool:
-    """Whether a uri names a canonical feature file.
-
-    Derived from the uri rather than carried beside it, so there is no second
-    fact to disagree with the first.
-    """
-    return uri.startswith(f"{CANONICAL_DIRECTORY}/")
-
-
 def uri_for(path: Path) -> str | None:
     """The uri a feature file should be identified by.
 
@@ -261,64 +243,6 @@ def uri_for(path: Path) -> str | None:
         if parent.name == EXTENSIONS_DIRECTORY:
             return _uri(Path(EXTENSIONS_URI_PREFIX) / resolved.relative_to(parent))
     return None
-
-
-def reserved_prefix_problem(uri: str, path: Path) -> str | None:
-    """Report a feature file claiming the canonical uri prefix without being canonical.
-
-    The one thing the naming convention cannot rule out on its own: an adopter
-    who hands ``scenarios()`` a directory of their own named ``gherkin``. The
-    file is then named exactly as a canonical one would be.
-
-    Returned rather than raised. The scenarios run either way and they are the
-    adopter's to run, so this is for whatever writes a record of the run to
-    refuse to publish one.
-    """
-    if not is_canonical_uri(uri) or is_canonical(path):
-        return None
-    return (
-        f"{uri} is not a canonical feature file -- it is {path} -- but it would be "
-        f"reported under the {CANONICAL_DIRECTORY}/ prefix, which is reserved for "
-        f"the packaged conformance assets. Move it into a directory named "
-        f"{EXTENSIONS_DIRECTORY} beside the test module, which feature_paths() "
-        f"finds on its own"
-    )
-
-
-def uri_collisions(
-    identified: typing.Iterable[tuple[str, Path]],
-) -> dict[str, tuple[Path, ...]]:
-    """Feature files that would share one uri, keyed by that uri.
-
-    Deriving the uri from the file's location removes the collision an adopter is
-    likely to hit but does not make one impossible: two extension roots
-    contributing the same relative path to a single suite still collide, and so
-    does an ``extensions`` directory nested inside another one.
-
-    That has to be refused rather than resolved. A record of what ran holds one
-    copy of a feature file per uri, so the second file is never read: its
-    scenarios are attributed to the first file's where the names happen to match,
-    and go missing where they do not. The first is silent, and the one a consumer
-    cannot detect from the outside.
-
-    Compared by resolved path, so the same file reached by two routes is one
-    file rather than a collision.
-    """
-    files: dict[str, dict[Path, None]] = {}
-    for uri, path in identified:
-        files.setdefault(uri, {})[_resolve(path)] = None
-    return {uri: tuple(paths) for uri, paths in files.items() if len(paths) > 1}
-
-
-def collision_problem(uri: str, paths: typing.Sequence[Path]) -> str:
-    """Say which files collided and what to do about it."""
-    listed = ", ".join(str(path) for path in sorted(paths))
-    return (
-        f"{uri} is the uri of {len(paths)} different feature files -- {listed} -- "
-        f"and a record of what ran holds one copy of a feature file per uri, so "
-        f"one of them would be reported against the other's. Give them paths that "
-        f"differ below their {EXTENSIONS_DIRECTORY} directory"
-    )
 
 
 def _caller_file() -> Path | None:

@@ -438,6 +438,24 @@ would: it never reads `InMemoryFlag.state`
 untouched, so it does not attempt numeric coercion at all — a permitted choice rather than a defect,
 and the reason `@numeric-coercion` is simply not claimed there.
 
+## Conformance reports
+
+Set `TCK_REPORT_DIR` and each suite writes two files: `<dir>/<name>.json`, an envelope conforming to
+the [report schema][report-schema], and `<dir>/<name>.ndjson`, the results it points at, as a
+[Cucumber Messages][messages] stream. The envelope says what was tested, what the provider claims,
+whether conformance passed and which defects it knows of; per-scenario outcomes are in the stream.
+
+```console
+$ TCK_REPORT_DIR=./reports pytest tests/tck
+tck [flagd-rpc]: report written to reports/flagd-rpc.json with results in flagd-rpc.ndjson (…)
+```
+
+- **Only the canonical scenarios count for `conformance`.** Your own tests are not part of the
+  result, so the command can fail because of them while the report says that conformance passed.
+- **A partial run or one with no result writes no report**, and removes the one an earlier run left at
+  the same place. So does a run under `pytest-xdist`, which fails: run the suite without `-n`.
+- **An outdated known deviation**, whose basic scenario passes, is left out.
+
 ## Contributing
 
 The Gherkin, the canonical flag set and the control-API document are **not owned by this
@@ -446,7 +464,7 @@ sdist at build time. So adopting needs no submodule and contributing does:
 
 ```bash
 git submodule update --init tools/openfeature-tck/spec
-poe test   # syncs the assets first; 463 passed, 77 skipped, no Docker
+poe test   # syncs the assets first; 499 passed, 77 skipped, no Docker
 ```
 
 The copies under `src/` are gitignored, generated and carry a `DO-NOT-EDIT.txt`: a change goes to
@@ -468,6 +486,8 @@ Windows worktree driven from WSL, is still read, by naming the superproject that
 What remains exempt is an unpacked sdist, which has no submodule, no pin and nothing that could have
 drifted from one.
 
+[report-schema]: https://github.com/open-feature/spec/blob/main/specification/assets/provider-tck/report/conformance-report.schema.json
+[messages]: https://github.com/cucumber/messages
 [appendix-f]: https://github.com/open-feature/spec/blob/main/specification/appendix-f-provider-conformance.md
 [java-tck]: https://github.com/open-feature/java-sdk-contrib/tree/main/tools/tck
 [spec]: https://github.com/open-feature/spec
