@@ -252,7 +252,7 @@ The exclusion lives in `pyproject.toml`: `--ignore=tests/tck` on the two tasks t
 with the reason in a comment above them. Why a conformance suite is not a required gate is
 [Appendix F, "Running the suite in CI"][appendix-f], and is not restated here.
 
-The current result, against flagd-testbed v4.0.0-beta.4:
+The current result, against flagd-testbed v4.0.0-beta.5:
 
 ```
 tck [flagd-rpc]         conformance: PASSED   own tests: FAILED
