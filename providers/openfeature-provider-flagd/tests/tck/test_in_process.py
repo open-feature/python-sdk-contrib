@@ -17,12 +17,16 @@ from pytest_bdd import scenarios
 from openfeature.contrib.provider.flagd.config import ResolverType
 from openfeature.contrib.tools.tck import (
     Capability,
-    KnownDeviation,
     RunningBackend,
     TckConfig,
     feature_paths,
 )
-from tests.tck.suite import IN_PROCESS_PORT, ResolverSuite, build_config
+from tests.tck.suite import (
+    IN_PROCESS_PORT,
+    INTEGRAL_FLOAT_DEVIATION,
+    ResolverSuite,
+    build_config,
+)
 
 # Each claim was run against the suite; the README has the current result.
 #
@@ -31,7 +35,7 @@ from tests.tck.suite import IN_PROCESS_PORT, ResolverSuite, build_config
 #   NUMERIC_COERCION
 #     Lossy requests are refused and an integer widens to a float, but an
 #     integral float requested as an integer is refused too, where flagd's
-#     coercion contract requires 10. See KNOWN_DEVIATIONS.
+#     coercion contract requires 10. See INTEGRAL_FLOAT_DEVIATION.
 #
 #   REINITIALIZATION
 #     After shutdown and initialize the resolver answers from the flags it kept in
@@ -55,25 +59,13 @@ IN_PROCESS_CAPABILITIES = frozenset(
     }
 )
 
-KNOWN_DEVIATIONS = (
-    KnownDeviation.tracked(
-        capability=Capability.NUMERIC_COERCION,
-        issue="https://github.com/open-feature/python-sdk-contrib/issues/402",
-        summary=(
-            "An integral float such as 10.0 requested as an integer resolves to "
-            "the code default with TYPE_MISMATCH, where flagd's numeric coercion "
-            "contract requires 10. The in-process evaluator accepts only an int."
-        ),
-    ),
-)
-
 IN_PROCESS_SUITE = ResolverSuite(
     name="flagd-in-process",
     resolver_type=ResolverType.IN_PROCESS,
     tag="@in-process",
     backend_port=IN_PROCESS_PORT,
     capabilities=IN_PROCESS_CAPABILITIES,
-    known_deviations=KNOWN_DEVIATIONS,
+    known_deviations=(INTEGRAL_FLOAT_DEVIATION,),
     # In-process transfers and applies the whole ruleset before reporting ready,
     # so it needs more headroom than RPC.
     ready_timeout=60.0,

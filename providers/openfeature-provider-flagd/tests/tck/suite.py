@@ -1,11 +1,12 @@
-"""Shared wiring for the two flagd conformance suites.
+"""Shared wiring for the three flagd conformance suites.
 
-flagd resolves flags two quite different ways -- RPC evaluates remotely over
-gRPC, in-process syncs the ruleset and evaluates locally -- and they are
-separate suites because they are separately conformant. What is shared is the
-timings, which are flagd's own and interact, and the one function that turns a
-resolver plus a running endpoint into a ``TckConfig``; what differs lives in
-``test_rpc.py`` and ``test_in_process.py``.
+flagd resolves flags three quite different ways -- RPC evaluates remotely over
+gRPC, in-process syncs the ruleset and evaluates locally, file reads it off the
+disk -- and they are separate suites because they are separately conformant.
+What the two gRPC resolvers share is the timings, which are flagd's own and
+interact, and the one function that turns a resolver plus a running endpoint
+into a ``TckConfig``; what differs lives in ``test_rpc.py``,
+``test_in_process.py`` and ``test_file.py``.
 """
 
 from __future__ import annotations
@@ -28,7 +29,9 @@ __all__ = [
     "ENVOY_FORBIDDEN_PORT",
     "ENVOY_ROUTING_PORT",
     "ENVOY_SERVICE",
+    "EVENT_TIMEOUT",
     "EXCLUDED_TAGS",
+    "INTEGRAL_FLOAT_DEVIATION",
     "IN_PROCESS_PORT",
     "RPC_PORT",
     "TESTBED",
@@ -53,7 +56,7 @@ ENVOY_FORBIDDEN_PORT = 9212
 """The testbed's envoy sidecar: a listener routing to flagd, and one answering every call with 403."""
 
 EXCLUDED_TAGS = ("@targetURI", "@fractional-v2")
-"""Extension scenarios neither resolver runs.
+"""Extension scenarios no resolver runs.
 
 ``@targetURI``: this provider has no target URI option. ``@fractional-v2``: the
 superseded bucketing, which the v3 rows of the same outlines replace.
@@ -120,9 +123,21 @@ the ``@stale`` scenario.
 """
 
 
+INTEGRAL_FLOAT_DEVIATION = KnownDeviation.tracked(
+    capability=Capability.NUMERIC_COERCION,
+    issue="https://github.com/open-feature/python-sdk-contrib/issues/402",
+    summary=(
+        "An integral float such as 10.0 requested as an integer resolves to "
+        "the code default with TYPE_MISMATCH, where flagd's numeric coercion "
+        "contract requires 10. The in-process evaluator accepts only an int."
+    ),
+)
+"""For the two resolvers that evaluate in this process: in-process and file."""
+
+
 @dataclass(frozen=True)
 class ResolverSuite:
-    """What differs between the two resolvers' suites."""
+    """What differs between the two gRPC resolvers' suites."""
 
     name: str
     """Names the suite in test output and scopes its OpenFeature domain."""

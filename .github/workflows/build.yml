@@ -219,7 +219,7 @@ jobs:
     needs: tck-discover
     if: needs.tck-discover.outputs.blocking != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -238,7 +238,7 @@ jobs:
     needs: tck-discover
     if: needs.tck-discover.outputs.informing != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:

@@ -1,7 +1,8 @@
-"""One testbed stack, declared rather than wired, and shared by both suites.
+"""One testbed stack, declared rather than wired, and shared by all three suites.
 
 One flagd process serves both resolver ports -- 8013 for RPC, 8015 for sync --
-so one stack and one ``HttpControl`` serve both suites.
+and the launchpad writes the flag file the file resolver reads, so one stack and
+one ``HttpControl`` serve every suite.
 
 The README of this package has the current result.
 """
@@ -60,12 +61,26 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 @pytest.fixture(scope="session")
-def compose_backend() -> ComposeBackend:
+def flags_dir(tmp_path_factory: pytest.TempPathFactory) -> typing.Iterator[Path]:
+    """The host directory the testbed's Compose file mounts at ``/flags``.
+
+    The launchpad writes ``allFlags.json`` and the ``selector-`` flag files
+    there. Named to Compose through ``FLAGS_DIR``, which otherwise defaults to
+    the submodule's own directory.
+    """
+    directory = tmp_path_factory.mktemp("flags")
+    with pytest.MonkeyPatch.context() as environment:
+        environment.setenv("FLAGS_DIR", str(directory))
+        yield directory
+
+
+@pytest.fixture(scope="session")
+def compose_backend(flags_dir: Path) -> ComposeBackend:
     """The stack under test, for the TCK's ``tck_backend`` fixture.
 
     flagd-testbed's own Compose file, so the image follows the submodule pin,
     with the envoy sidecar the ``@forbidden`` scenario connects through. Both
-    resolver ports are declared because both suites share this stack.
+    resolver ports are declared because the suites share this stack.
     """
     return ComposeBackend(
         compose_file=TESTBED / "docker-compose.yaml",
