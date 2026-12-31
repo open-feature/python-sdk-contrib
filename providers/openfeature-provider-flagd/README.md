@@ -266,7 +266,10 @@ So the command fails. The own tests are flagd-testbed's extensions, and the 18 t
 | RPC | 16 scenarios about metadata set by targeting rules | the RPC resolver returns no flag metadata |
 | in-process | 2 rows of "a non-finite computed number in metadata" | `python-json-logic` raises on a division by zero |
 
-Claims and known deviations are in `tests/tck/test_rpc.py` and `tests/tck/test_in_process.py`. Neither
+Claims and known deviations are in `tests/tck/test_rpc.py` and `tests/tck/test_in_process.py`.
+In-process does not claim `@reinitialization`: after shutdown and initialize it answers from the flags
+it kept in memory and receives no further changes
+([flagd#2048](https://github.com/open-feature/flagd/issues/2048)). Neither
 resolver runs the `@targetURI` scenarios, since the provider has no such option, or the superseded
 `@fractional-v2` ones. A run leaves python-sdk-contrib#419's thread warning behind in-process.
 

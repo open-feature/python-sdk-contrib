@@ -32,6 +32,11 @@ from tests.tck.suite import IN_PROCESS_PORT, ResolverSuite, build_config
 #     Lossy requests are refused and an integer widens to a float, but an
 #     integral float requested as an integer is refused too, where flagd's
 #     coercion contract requires 10. See KNOWN_DEVIATIONS.
+#
+#   REINITIALIZATION
+#     After shutdown and initialize the resolver answers from the flags it kept in
+#     memory and receives no further changes, so the scenario would pass without
+#     the provider having reconnected: open-feature/flagd#2048.
 IN_PROCESS_CAPABILITIES = frozenset(
     {
         Capability.EVENTS,
@@ -46,7 +51,6 @@ IN_PROCESS_CAPABILITIES = frozenset(
         Capability.LIFECYCLE,
         Capability.STRING_TYPING,
         Capability.FULLY_TYPED_VALUES,
-        Capability.REINITIALIZATION,
         Capability.LARGE_INTEGERS,
     }
 )
