@@ -22,13 +22,6 @@
 	path = providers/openfeature-provider-flagd/openfeature/test-harness
 	url = https://github.com/open-feature/flagd-testbed.git
 	branch = v4.0.0-beta.5
-# The 3.x line of the testbed, for the FILE-mode e2e suite only: it runs
-# `gherkin/`, which 4.0 removed. It goes when FILE mode has a conformance suite,
-# and stays below 4 until then.
-[submodule "providers/openfeature-provider-flagd/openfeature/test-harness-v3"]
-	path = providers/openfeature-provider-flagd/openfeature/test-harness-v3
-	url = https://github.com/open-feature/flagd-testbed.git
-	branch = v3.13.0
 [submodule "tools/openfeature-tck/spec"]
 	path = tools/openfeature-tck/spec
 	url = https://github.com/open-feature/spec.git

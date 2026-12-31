@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -78,3 +79,32 @@ def test_file_load_metadata():
     assert flag_set_metadata["integer"] == 1
     assert flag_set_metadata["float"] == 1.2
     assert flag_set_metadata["bool"]
+
+
+def test_file_recovers_after_it_was_gone(tmp_path: Path):
+    content = (Path(__file__).parent / "flags" / "basic-flag.json").read_text()
+    path = tmp_path / "flags.json"
+    path.write_text(content)
+    emit_provider_ready = Mock()
+    emit_provider_error = Mock()
+    file_watcher = FileWatcher(
+        Config(offline_flag_source_path=str(path)),
+        Mock(),
+        emit_provider_ready,
+        emit_provider_error,
+    )
+    file_watcher.safe_load_data()
+
+    path.unlink()
+    file_watcher.safe_load_data()
+
+    emit_provider_error.assert_called_once()
+    emit_provider_ready.assert_not_called()
+
+    path.write_text(content)
+    # only a file newer than the one last read is read again
+    later = file_watcher.last_modified + 1
+    os.utime(path, (later, later))
+    file_watcher.safe_load_data()
+
+    emit_provider_ready.assert_called_once()

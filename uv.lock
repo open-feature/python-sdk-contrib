@@ -291,18 +291,6 @@ wheels = [
 ]
 
 [[package]]
-name = "asserts"
-version = "0.14.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "typing-extensions" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/f2/e7/31db2db2ee9c499e9cb027367a5a37631221ab316ff304f8eff3f5792c9a/asserts-0.14.0.tar.gz", hash = "sha256:d267a3af64915215b70b5a306662cb2ef895ec359b39585308e91bd3134fa1ab", size = 12935, upload-time = "2025-11-17T16:19:14.743Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/ba/87/999ca201ec238725acbf09e52c84dca8051a3c09800cea0ee35ac882be9e/asserts-0.14.0-py3-none-any.whl", hash = "sha256:c9cf22949bf5581b53203079eec91654e82d30ee1b9834f322b96ecf61e80878", size = 13268, upload-time = "2025-11-17T16:19:13.52Z" },
-]
-
-[[package]]
 name = "async-timeout"
 version = "5.0.1"
 source = { registry = "https://pypi.org/simple" }
@@ -1157,19 +1145,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/44/27/7ccf2ef00f27a8e47a79d641c8ceaf7d3028c7a03d9a97b4c8a9a783c086/grpcio-1.82.1-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:7d7ede11d747b4e1bd05e3bc0260e155b65a88735a895a10f6521f19b889511e", size = 7912572, upload-time = "2026-07-08T12:36:08.393Z" },
     { url = "https://files.pythonhosted.org/packages/0d/be/33742482d2753f2d3a1b7641664b6622262d44f2f3b609f13425dd86d36f/grpcio-1.82.1-cp314-cp314-win32.whl", hash = "sha256:3d21f19838dc255ecbb79321b15ae9b98fbddff4c3d4aedb0a81bdd7f4ab572a", size = 4321856, upload-time = "2026-07-08T12:36:10.899Z" },
     { url = "https://files.pythonhosted.org/packages/cc/67/03329c847172c78ddeb1eb9be6b444fdbc12775a84c958b27e427e7b926d/grpcio-1.82.1-cp314-cp314-win_amd64.whl", hash = "sha256:e20f1edbb15f99e3128ec86433f9785fd5a451d8f115e74fe0056134f092a9d5", size = 5141114, upload-time = "2026-07-08T12:36:13.595Z" },
-]
-
-[[package]]
-name = "grpcio-health-checking"
-version = "1.82.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "grpcio" },
-    { name = "protobuf" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/c6/64/060c857a962dae39cac69433f73145acd825b5348fad53908f3439a6fca8/grpcio_health_checking-1.82.1.tar.gz", hash = "sha256:86255e04e1d39f1c97a6632d41b63249351408de5c58e85eede87afd7d9828dd", size = 17130, upload-time = "2026-07-08T12:39:41.138Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/ef/aa/da280870eca03223fb1c15e5c5482ebd42a523a227e496d9b490e8fdaea5/grpcio_health_checking-1.82.1-py3-none-any.whl", hash = "sha256:622ed6663daf0b8c9dedb4e95a48f6db080a8129922742b5141c63cfab373219", size = 19121, upload-time = "2026-07-08T12:39:25.629Z" },
 ]
 
 [[package]]
@@ -2064,16 +2039,13 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "asserts" },
     { name = "coverage", extra = ["toml"] },
-    { name = "grpcio-health-checking" },
     { name = "mypy" },
     { name = "openfeature-sdk" },
     { name = "openfeature-tck", extra = ["compose"] },
     { name = "poethepoet" },
     { name = "pytest" },
     { name = "pytest-bdd" },
-    { name = "testcontainers" },
     { name = "types-grpcio" },
     { name = "types-protobuf" },
     { name = "types-pyyaml" },
@@ -2091,16 +2063,13 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "asserts", specifier = ">=0.14.0,<0.15.0" },
     { name = "coverage", extras = ["toml"], specifier = ">=7.10.0,<8.0.0" },
-    { name = "grpcio-health-checking", specifier = ">=1.82.1,<2.0.0" },
     { name = "mypy", specifier = ">=1.18.0,<2.0.0" },
     { name = "openfeature-sdk", specifier = ">=0.11.0" },
     { name = "openfeature-tck", extras = ["compose"], editable = "tools/openfeature-tck" },
     { name = "poethepoet", specifier = ">=0.37.0" },
     { name = "pytest", specifier = ">=9.0.0,<10.0.0" },
     { name = "pytest-bdd", specifier = ">=8.1.0,<9.0.0" },
-    { name = "testcontainers", specifier = ">=4.12.0,<5.0.0" },
     { name = "types-grpcio", specifier = ">=1.0.0,<2.0.0" },
     { name = "types-protobuf", specifier = ">=7.0.0,<8.0.0" },
     { name = "types-pyyaml", specifier = ">=6.0.0,<7.0.0" },

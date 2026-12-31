@@ -295,8 +295,8 @@ collected looks like. A CI job of your own has to check that for itself.
 
 Two Python-specific notes on top of the appendix:
 
-- **Docker is not what decides it here.** `tests/e2e` needs Docker too, has needed it for years, and
-  still runs in the default build on `ubuntu-latest`. The exclusion rests entirely on the second
+- **Docker is not what decides it here.** Other tests in this repository need Docker too and run in
+  the default build on `ubuntu-latest`. The exclusion rests entirely on the second
   reason, that a conformance suite's honest output is red.
 - **`--ignore` does not import the suite, so nothing checks that it still would**, and `mypy` here is
   configured over `src` alone. Hence `test-tck-collect` in both default tasks: it imports every test
