@@ -275,3 +275,43 @@ def test_deeply_nested_mapping_normalizes_without_recursion_error() -> None:
     }
     normalized = _normalize_mappings(config)
     assert isinstance(normalized["flags"]["nested-flag"]["targeting"]["if"][0], dict)
+
+
+def test_multiple_invalid_flags_are_all_reported(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    config = {
+        "flags": {
+            "z-broken": {
+                "state": "ENABLED",
+                "variants": {"on": True, "off": "no"},
+                "defaultVariant": "on",
+            },
+            "valid-flag": {
+                "state": "ENABLED",
+                "variants": {"on": True, "off": False},
+                "defaultVariant": "on",
+            },
+            "a-broken": {
+                "state": "ENABLED",
+                "variants": {"on": 1, "off": "two"},
+                "defaultVariant": "on",
+            },
+        }
+    }
+
+    errors = validate_flag_configuration(config)
+
+    assert len(errors) == 2
+    assert errors[0].startswith("$.flags['a-broken']")
+    assert errors[1].startswith("$.flags['z-broken']")
+
+    core = FlagdCore()
+    with caplog.at_level(logging.WARNING):
+        core.set_flags(config)
+
+    warnings = _schema_warnings(caplog)
+    assert len(warnings) == 1
+    assert "$.flags['a-broken']" in warnings[0].message
+    assert "$.flags['z-broken']" in warnings[0].message
+    assert core.resolve_boolean_value("valid-flag", False).value is True
