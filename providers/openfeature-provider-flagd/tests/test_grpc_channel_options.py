@@ -31,14 +31,13 @@ def generate_channel(request):
     return generate
 
 
-def test_default_keep_alive_time_is_above_flagd_min_ping_interval(generate_channel):
-    # flagd's grpc-go server enforces a MinPingInterval of 5 minutes; a more
-    # frequent ping interval triggers GOAWAY (ENHANCE_YOUR_CALM, "too_many_pings").
+def test_default_keep_alive_time_is_zero_omits_option(generate_channel):
+    # Default is 0 — the gRPC channel option is omitted, deferring to the
+    # gRPC library's default (no keepalive pings). A value of 0 would
+    # otherwise cause the C-core to ping continuously, triggering GOAWAY
+    # (ENHANCE_YOUR_CALM, "too_many_pings") from flagd's grpc-go server.
     options = generate_channel(Config())
-    assert [o for o in options if o[0] == "grpc.keepalive_time_ms"] == [
-        ("grpc.keepalive_time_ms", DEFAULT_KEEP_ALIVE)
-    ]
-    assert DEFAULT_KEEP_ALIVE >= 5 * 60 * 1000
+    assert all(o[0] != "grpc.keepalive_time_ms" for o in options)
 
 
 def test_zero_keep_alive_time_does_not_send_immediate_pings(generate_channel):
