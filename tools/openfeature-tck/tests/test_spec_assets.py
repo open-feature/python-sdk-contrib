@@ -371,6 +371,7 @@ def test_an_unpinned_copy_that_stops_half_way_is_marked(
 
 
 def test_the_run_reads_the_marker_where_the_sync_writes_it() -> None:
-    assert results._UNPINNED_MARKER == (
-        hatch_build_sync.DEST_BASE / hatch_build_sync.UNPINNED_MARKER
-    )
+    package = Path(results.__file__).parent
+    assert package / hatch_build_sync.UNPINNED_MARKER == results._UNPINNED_MARKER
+    # The package may be installed elsewhere, so compare its place in the tree.
+    assert hatch_build_sync.DEST_BASE.parts[-4:] == package.parts[-4:]

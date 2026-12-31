@@ -130,6 +130,14 @@ jobs:
         working-directory: ${{ matrix.package }}
         run: poe cov
 
+      # An adopter resolves without this workspace's lock, so test what they get.
+      - name: Test openfeature-tck with the newest dependencies it allows
+        if: matrix.package == 'tools/openfeature-tck' && matrix.python-version == env.TARGET_PYTHON_VERSION
+        working-directory: ${{ matrix.package }}
+        run: >-
+          uv run --isolated --no-project --with '.[compose]' --with pytest-xdist
+          --with pytest-rerunfailures --with pytest-retry --with flaky pytest tests
+
       - if: matrix.python-version == env.TARGET_PYTHON_VERSION
         name: Derive the Codecov flag for ${{ matrix.package }}
         id: coverage-flag
