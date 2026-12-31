@@ -136,7 +136,8 @@ jobs:
         working-directory: ${{ matrix.package }}
         run: >-
           uv run --isolated --no-project --with '.[compose]' --with pytest-xdist
-          --with pytest-rerunfailures --with pytest-retry --with flaky pytest tests
+          --with pytest-rerunfailures --with pytest-retry --with flaky --with jsonschema
+          pytest tests
 
       - if: matrix.python-version == env.TARGET_PYTHON_VERSION
         name: Derive the Codecov flag for ${{ matrix.package }}
