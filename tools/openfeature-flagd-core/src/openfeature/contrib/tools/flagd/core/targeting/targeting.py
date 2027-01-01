@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import time
 import typing
 
@@ -10,8 +11,10 @@ from openfeature.evaluation_context import EvaluationContext
 from openfeature.exception import ParseError
 
 from .custom_ops import (
+    divide,
     ends_with,
     fractional,
+    modulo,
     resolve,
     sem_ver,
     starts_with,
@@ -24,6 +27,8 @@ OPERATORS = {
     "ends_with": ends_with,
     "sem_ver": sem_ver,
     "resolve": resolve,
+    "/": divide,
+    "%": modulo,
 }
 
 
@@ -42,4 +47,8 @@ def targeting(
     json_logic_context["targetingKey"] = (
         evaluation_context.targeting_key if evaluation_context else None
     )
-    return jsonLogic(targeting, json_logic_context, OPERATORS)
+    result = jsonLogic(targeting, json_logic_context, OPERATORS)
+    # flagd can't encode Infinity or NaN, so neither names a variant
+    if isinstance(result, float) and not math.isfinite(result):
+        raise ParseError(f"Targeting result is not a finite number: {result}")
+    return result
