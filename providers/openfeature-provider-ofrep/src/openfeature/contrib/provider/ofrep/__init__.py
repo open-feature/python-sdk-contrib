@@ -180,7 +180,7 @@ class OFREPProvider(AbstractProvider):
                 "Invalid errorCode %r, falling back to GENERAL", data.get("errorCode")
             )
             error_code = ErrorCode.GENERAL
-        error_details = data["errorDetails"]
+        error_details = data.get("errorDetails")
 
         if error_code == ErrorCode.PARSE_ERROR:
             raise ParseError(error_details) from exception
