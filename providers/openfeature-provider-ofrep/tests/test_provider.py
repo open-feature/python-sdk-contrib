@@ -269,6 +269,50 @@ def test_provider_missing_metadata_field(ofrep_provider, requests_mock):
     )
 
 
+def test_provider_code_default_resolution(ofrep_provider, requests_mock):
+    """Test that a response without value or variant (OFREP's codeDefaultFlag,
+    e.g. a disabled flag in flagd) resolves to the code default"""
+    requests_mock.post(
+        "http://localhost:8080/ofrep/v1/evaluate/flags/flag_key",
+        json={
+            "key": "flag_key",
+            "reason": "DISABLED",
+            "metadata": {},
+        },
+    )
+
+    resolution = ofrep_provider.resolve_boolean_details("flag_key", False)
+
+    assert resolution == FlagResolutionDetails(
+        value=False,
+        reason=Reason.DISABLED,
+        variant=None,
+        flag_metadata={},
+    )
+
+
+def test_provider_resolution_without_variant(ofrep_provider, requests_mock):
+    """Test that a response with a value but no variant resolves to that
+    value: variant is optional in OFREP"""
+    requests_mock.post(
+        "http://localhost:8080/ofrep/v1/evaluate/flags/flag_key",
+        json={
+            "key": "flag_key",
+            "value": True,
+            "reason": "STATIC",
+        },
+    )
+
+    resolution = ofrep_provider.resolve_boolean_details("flag_key", False)
+
+    assert resolution == FlagResolutionDetails(
+        value=True,
+        reason=Reason.STATIC,
+        variant=None,
+        flag_metadata={},
+    )
+
+
 @pytest.mark.parametrize(
     "base_url",
     [
