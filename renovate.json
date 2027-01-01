@@ -16,7 +16,6 @@
       "matchPackageNames": [
         "grpcio",
         "grpcio-tools",
-        "grpcio-health-checking",
         "types-grpcio"
       ],
       "groupName": "grpc packages"

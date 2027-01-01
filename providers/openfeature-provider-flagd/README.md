@@ -229,6 +229,60 @@ api.set_provider(
 )
 ```
 
+## Provider conformance suite
+
+This provider runs the [OpenFeature Provider Conformance Suite][tck] against a flagd-testbed stack,
+once per resolver -- RPC, in-process and file -- in `tests/tck`. Each run adds flagd-testbed's own scenarios, `tck-extensions/` in
+the `openfeature/test-harness` submodule, to the canonical ones; `tests/tck/steps.py` defines the
+flagd steps they use. The stack is the testbed's `docker-compose.yaml`, so the image follows the
+submodule pin.
+
+`config.feature` is not part of that run: it needs no backend, and `tests/test_config_feature.py`
+runs it in the default build.
+
+**It is outside the default build.** CI runs it as a job of its own, `flagd / tck`, which informs: a
+failure shows on the pull request and does not block the merge.
+
+```
+poe test-tck        # all three resolvers, needs Docker
+poe test            # everything else, the default build
+```
+
+The exclusion lives in `pyproject.toml`: `--ignore=tests/tck` on the two tasks the build job reaches,
+with the reason in a comment above them. Why a conformance suite is not a required gate is
+[Appendix F, "Running the suite in CI"][appendix-f], and is not restated here.
+
+The current result, against flagd-testbed v4.0.0-beta.5:
+
+```
+tck [flagd-rpc]         conformance: PASSED   own tests: FAILED
+tck [flagd-in-process]  conformance: PASSED   own tests: FAILED
+tck [flagd-file]        conformance: PASSED   own tests: FAILED
+```
+
+So the command fails. The own tests are flagd-testbed's extensions, and the 21 that fail are:
+
+| Resolver | Failing | Why |
+| --- | --- | --- |
+| RPC | 16 scenarios about metadata set by targeting rules | the RPC resolver returns no flag metadata |
+| in-process, file | 2 rows each of "a non-finite computed number in metadata" | `python-json-logic` raises on a division by zero |
+| file | "flag set metadata change reports a flag that inherits the changed key" | `openfeature-flagd-core` compares the flags and leaves out the flag set's `metadata` |
+
+Claims and known deviations are in `tests/tck/test_rpc.py`, `tests/tck/test_in_process.py` and
+`tests/tck/test_file.py`. In file mode the testbed writes the flag file into a mounted directory, so
+the control API drives it like the others. It does not claim `@stale` or `@unavailable`, having no
+connection, and skips the scenarios that need one. No resolver claims `@reinitialization`: after
+shutdown and initialize RPC fails every evaluation and in-process answers from the flags it kept in
+memory, and while file mode does work again, whether a flagd provider should be initialized again is
+open in [flagd#2048](https://github.com/open-feature/flagd/issues/2048). No resolver runs the `@targetURI` scenarios, since the provider has no such option, or the superseded
+`@fractional-v2` ones. A run leaves python-sdk-contrib#419's thread warning behind in-process.
+
+**The default build still collects the suite** — `poe test` and `poe test-cov` end in
+`pytest tests/tck --collect-only`, which imports every module and starts no container.
+
+[tck]: ../../tools/openfeature-tck/README.md
+[appendix-f]: https://github.com/open-feature/spec/blob/main/specification/appendix-f-provider-conformance.md
+
 ## License
 
 Apache 2.0 - See [LICENSE](./LICENSE) for more information.
